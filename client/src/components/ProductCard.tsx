@@ -47,7 +47,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onViewDetails
                 <img
                     src={getImageUrl(product.image_url)}
                     alt={product.name}
-                    className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500 cursor-pointer"
+                    className="w-full h-full object-cover [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105 transition-transform duration-200 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] cursor-pointer"
                     onClick={() => onViewDetails(product)}
                     onError={(e) => {
                         const img = e.target as HTMLImageElement;
@@ -57,9 +57,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onViewDetails
                     }}
                 />
 
-                {/* Overlay Buttons - Always show now */}
-                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center space-x-4 pointer-events-none group-hover:pointer-events-auto">
-                    <button onClick={() => onViewDetails(product)} className="bg-white text-wood-800 p-3 rounded-full hover:bg-wood-100 transform hover:scale-110 transition shadow-lg" title="Ver Detalhes">
+                {/* Overlay Buttons - Desktop hover + Mobile always accessible */}
+                <div className="absolute inset-0 bg-black/40 opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 transition-opacity duration-200 hidden md:flex items-center justify-center space-x-4 pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:group-hover:pointer-events-auto">
+                    <button onClick={() => onViewDetails(product)} className="bg-white text-wood-800 p-3 rounded-full hover:bg-wood-100 transform [@media(hover:hover)_and_(pointer:fine)]:hover:scale-105 active:scale-95 transition-transform duration-150 shadow-lg" title="Ver Detalhes">
                         <Eye size={20} />
                     </button>
                     <button onClick={() => {
@@ -71,7 +71,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onViewDetails
 
                         const url = `https://wa.me/5518997075761?text=${encodeURIComponent(message)}`;
                         window.open(url, '_blank');
-                    }} className="bg-green-600 hover:bg-green-700 text-white p-3 rounded-full transform hover:scale-110 transition shadow-lg" title={product.stock !== undefined && product.stock <= 0 ? "Encomendar no WhatsApp" : "Comprar pelo WhatsApp"}>
+                    }} className="bg-green-600 hover:bg-green-700 text-white p-3 rounded-full transform [@media(hover:hover)_and_(pointer:fine)]:hover:scale-105 active:scale-95 transition-transform duration-150 shadow-lg" title={product.stock !== undefined && product.stock <= 0 ? "Encomendar no WhatsApp" : "Comprar pelo WhatsApp"}>
                         <MessageCircle size={20} />
                     </button>
                 </div>
@@ -91,6 +91,31 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onViewDetails
                             Restam {product.stock}
                         </span>
                     ) : null}
+                </div>
+                <div className="mt-3 flex gap-2 md:hidden">
+                    <button
+                        onClick={() => onViewDetails(product)}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-md border border-wood-200 text-wood-800 text-sm font-semibold active:scale-95 transition-transform duration-150"
+                    >
+                        <Eye size={16} />
+                        <span>Detalhes</span>
+                    </button>
+                    <button
+                        onClick={() => {
+                            const isOutOfStock = product.stock !== undefined && product.stock <= 0;
+                            const codePrefix = product.code ? `[Ref: #${product.code}] ` : '';
+                            const message = isOutOfStock
+                                ? `Olá! Vi o produto *${product.name}* ${codePrefix}(R$ ${product.price.toFixed(2)}) que está sob encomenda. Gostaria de saber o prazo de produção.`
+                                : `Olá! Gostaria de saber mais sobre o produto: *${product.name}* ${codePrefix}(R$ ${product.price.toFixed(2)})`;
+
+                            const url = `https://wa.me/5518997075761?text=${encodeURIComponent(message)}`;
+                            window.open(url, '_blank');
+                        }}
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-md bg-green-600 text-white text-sm font-semibold active:scale-95 transition-transform duration-150"
+                    >
+                        <MessageCircle size={16} />
+                        <span>WhatsApp</span>
+                    </button>
                 </div>
             </div>
         </div>

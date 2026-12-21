@@ -27,7 +27,21 @@ export default {
             },
             fontFamily: {
                 sans: ['"Segoe UI"', 'Tahoma', 'Geneva', 'Verdana', 'sans-serif'],
-            }
+            },
+            keyframes: {
+                'fade-in': {
+                    '0%': { opacity: '0', transform: 'scale(0.96)' },
+                    '100%': { opacity: '1', transform: 'scale(1)' },
+                },
+                'fade-in-up': {
+                    '0%': { opacity: '0', transform: 'translateY(8px)' },
+                    '100%': { opacity: '1', transform: 'translateY(0)' },
+                },
+            },
+            animation: {
+                'fade-in': 'fade-in 200ms cubic-bezier(0.23, 1, 0.32, 1) forwards',
+                'fade-in-up': 'fade-in-up 240ms cubic-bezier(0.23, 1, 0.32, 1) forwards',
+            },
         },
     },
     plugins: [],

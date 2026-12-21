@@ -55,7 +55,7 @@ export const HeroCarousel: React.FC = () => {
                 <img
                     src={getImageUrl(slides[currentSlide].image)}
                     alt=""
-                    className="w-full h-full object-cover blur-3xl opacity-60 scale-110 transition-all duration-1000"
+                    className="w-full h-full object-cover blur-3xl opacity-60 scale-110 transition-opacity duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)]"
                 />
                 <div className="absolute inset-0 bg-black/40" /> {/* Dim overlay */}
             </div>
@@ -66,7 +66,7 @@ export const HeroCarousel: React.FC = () => {
                 {/* PREVIOUS SLIDE (Left) */}
                 {slides.length > 1 && (
                     <div
-                        className="absolute left-[5%] md:left-[10%] w-[60%] md:w-[45%] h-[70%] md:h-[80%] opacity-50 blur-[2px] transform -translate-x-12 scale-90 cursor-pointer transition-all duration-700 ease-in-out hover:opacity-70 z-0"
+                        className="absolute left-[5%] md:left-[10%] w-[60%] md:w-[45%] h-[70%] md:h-[80%] opacity-50 blur-[2px] transform -translate-x-12 scale-90 cursor-pointer transition-[transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:hover:opacity-70 z-0"
                         onClick={prevSlide}
                     >
                         <img
@@ -80,7 +80,7 @@ export const HeroCarousel: React.FC = () => {
                 {/* NEXT SLIDE (Right) */}
                 {slides.length > 1 && (
                     <div
-                        className="absolute right-[5%] md:right-[10%] w-[60%] md:w-[45%] h-[70%] md:h-[80%] opacity-50 blur-[2px] transform translate-x-12 scale-90 cursor-pointer transition-all duration-700 ease-in-out hover:opacity-70 z-0"
+                        className="absolute right-[5%] md:right-[10%] w-[60%] md:w-[45%] h-[70%] md:h-[80%] opacity-50 blur-[2px] transform translate-x-12 scale-90 cursor-pointer transition-[transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:hover:opacity-70 z-0"
                         onClick={nextSlide}
                     >
                         <img
@@ -92,7 +92,7 @@ export const HeroCarousel: React.FC = () => {
                 )}
 
                 {/* CURRENT SLIDE (Center) */}
-                <div className="relative w-[85%] md:w-[60%] h-[85%] md:h-[90%] z-20 transition-all duration-700 ease-in-out transform scale-100 hover:scale-[1.02]">
+                <div className="relative w-[85%] md:w-[60%] h-[85%] md:h-[90%] z-20 transition-transform duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] transform scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:scale-[1.02]">
                     <img
                         src={getImageUrl(slides[currentSlide].image)}
                         alt={slides[currentSlide].title}
@@ -106,11 +106,11 @@ export const HeroCarousel: React.FC = () => {
                             <p className="text-sm md:text-lg mb-6 drop-shadow-md text-gray-200 max-w-lg mx-auto line-clamp-2 md:line-clamp-none">{slides[currentSlide].subtitle}</p>
 
                             {slides[currentSlide].link ? (
-                                <a href={slides[currentSlide].link} className="inline-block bg-gold-500 hover:bg-gold-600 text-wood-900 px-8 py-3 rounded-full font-bold text-sm md:text-base transition transform hover:scale-105 shadow-xl border border-gold-400">
+                                <a href={slides[currentSlide].link} className="inline-block bg-gold-500 hover:bg-gold-600 text-wood-900 px-8 py-3 rounded-full font-bold text-sm md:text-base transition-transform duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:hover:scale-105 active:scale-95 shadow-xl border border-gold-400">
                                     {slides[currentSlide].button_text}
                                 </a>
                             ) : (
-                                <button className="inline-block bg-gold-500 hover:bg-gold-600 text-wood-900 px-8 py-3 rounded-full font-bold text-sm md:text-base transition transform hover:scale-105 shadow-xl border border-gold-400">
+                                <button className="inline-block bg-gold-500 hover:bg-gold-600 text-wood-900 px-8 py-3 rounded-full font-bold text-sm md:text-base transition-transform duration-150 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:hover:scale-105 active:scale-95 shadow-xl border border-gold-400">
                                     {slides[currentSlide].button_text}
                                 </button>
                             )}
@@ -122,10 +122,10 @@ export const HeroCarousel: React.FC = () => {
             {/* Navigation Buttons */}
             {slides.length > 1 && (
                 <>
-                    <button onClick={prevSlide} className="absolute left-2 md:left-8 top-1/2 -translate-y-1/2 z-30 p-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-full text-white backdrop-blur-md transition shadow-lg group-hover:scale-110">
+                    <button onClick={prevSlide} aria-label="Slide anterior" className="absolute left-2 md:left-8 top-1/2 -translate-y-1/2 z-30 p-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-full text-white backdrop-blur-md transition-[transform,background-color] duration-150 shadow-lg [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105 active:scale-95">
                         <ChevronLeft size={28} />
                     </button>
-                    <button onClick={nextSlide} className="absolute right-2 md:right-8 top-1/2 -translate-y-1/2 z-30 p-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-full text-white backdrop-blur-md transition shadow-lg group-hover:scale-110">
+                    <button onClick={nextSlide} aria-label="Próximo slide" className="absolute right-2 md:right-8 top-1/2 -translate-y-1/2 z-30 p-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-full text-white backdrop-blur-md transition-[transform,background-color] duration-150 shadow-lg [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105 active:scale-95">
                         <ChevronRight size={28} />
                     </button>
 
@@ -134,8 +134,9 @@ export const HeroCarousel: React.FC = () => {
                         {slides.map((_, idx) => (
                             <button
                                 key={idx}
+                                aria-label={`Ir para slide ${idx + 1}`}
                                 onClick={() => setCurrentSlide(idx)}
-                                className={`h-1.5 rounded-full transition-all duration-300 ${idx === currentSlide ? 'bg-gold-500 w-8' : 'bg-white/40 w-2 hover:bg-white/60'}`}
+                                className={`h-1.5 w-6 rounded-full transition-[transform,opacity,background-color] duration-200 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] ${idx === currentSlide ? 'bg-gold-500 scale-x-100 opacity-100' : 'bg-white/40 scale-x-50 opacity-70 hover:opacity-100'}`}
                             />
                         ))}
                     </div>

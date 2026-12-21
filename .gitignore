@@ -9,3 +9,10 @@ build
 .agent/
 temp/
 tmp/
+*.db
+_backup/
+account/
+ajax.googleapis.com/
+cdn-cgi/
+connect.facebook.net/
+assets/

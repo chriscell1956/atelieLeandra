@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { Trash2, Smartphone } from 'lucide-react';
 
@@ -27,7 +28,7 @@ export const CartPage: React.FC = () => {
         return (
             <div className="min-h-[50vh] flex flex-col items-center justify-center">
                 <h2 className="text-2xl font-bold text-wood-800 mb-4">Seu carrinho está vazio</h2>
-                <a href="/" className="bg-wood-600 text-white px-6 py-2 rounded hover:bg-wood-700 transition">Voltar as compras</a>
+                <Link to="/" className="bg-wood-600 text-white px-6 py-2 rounded hover:bg-wood-700 transition-colors duration-150">Voltar às compras</Link>
             </div>
         );
     }
