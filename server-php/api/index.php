@@ -302,6 +302,61 @@ try {
                 'role' => $user['role'],
             ]]);
         }
+
+        if ($action === 'firebase' && $method === 'POST') {
+            $b = getJsonBody();
+            $idToken = trim($b['idToken'] ?? '');
+            if (!$idToken) {
+                jsonResponse(['error' => 'Token do Firebase não enviado.'], 400);
+            }
+
+            $apiKey = defined('FIREBASE_API_KEY') ? FIREBASE_API_KEY : '';
+            if (!$apiKey) {
+                jsonResponse(['error' => 'FIREBASE_API_KEY não configurada no servidor.'], 500);
+            }
+
+            $ch = curl_init('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' . urlencode($apiKey));
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                CURLOPT_POSTFIELDS => json_encode(['idToken' => $idToken]),
+                CURLOPT_TIMEOUT => 10,
+            ]);
+            $resp = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            $lookup = json_decode($resp ?: '{}', true);
+            $fbUser = $lookup['users'][0] ?? null;
+            if ($httpCode !== 200 || !$fbUser || empty($fbUser['email'])) {
+                jsonResponse(['error' => 'Não foi possível validar o login com o Google/Firebase.'], 401);
+            }
+
+            $email = strtolower(trim($fbUser['email']));
+            $name = trim($fbUser['displayName'] ?? ($b['name'] ?? 'Usuário'));
+            $role = ($email === ADMIN_EMAIL) ? 'admin' : 'user';
+
+            $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ?');
+            $stmt->execute([$email]);
+            $existing = $stmt->fetch();
+
+            if ($existing) {
+                $uid = $existing['id'];
+                if ($existing['role'] !== $role) {
+                    $pdo->prepare('UPDATE users SET role = ? WHERE id = ?')->execute([$role, $uid]);
+                }
+                $name = $existing['name'] ?: $name;
+            } else {
+                $uid = uuidV4();
+                $hash = password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT);
+                $ins = $pdo->prepare('INSERT INTO users (id, name, email, phone, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+                $ins->execute([$uid, $name, $email, '', $hash, $role, date('Y-m-d H:i:s')]);
+            }
+
+            $userObj = ['id' => $uid, 'email' => $email, 'name' => $name, 'role' => $role];
+            jsonResponse(['user' => $userObj, 'token' => createToken($userObj)]);
+        }
     }
 
     // PRODUCTS
