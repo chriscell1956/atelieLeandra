@@ -47,6 +47,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onViewDetails
                 <img
                     src={getImageUrl(product.image_url)}
                     alt={product.name}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105 transition-transform duration-200 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)] cursor-pointer"
                     onClick={() => onViewDetails(product)}
                     onError={(e) => {

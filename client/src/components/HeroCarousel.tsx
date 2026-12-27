@@ -50,14 +50,9 @@ export const HeroCarousel: React.FC = () => {
     return (
         <div className="relative h-[400px] md:h-[500px] w-full mb-12 flex items-center justify-center overflow-hidden bg-wood-900 rounded-xl shadow-2xl group">
 
-            {/* Ambient Background (Blurred Current Slide) */}
-            <div className="absolute inset-0 z-0">
-                <img
-                    src={getImageUrl(slides[currentSlide].image)}
-                    alt=""
-                    className="w-full h-full object-cover blur-3xl opacity-60 scale-110 transition-opacity duration-300 [transition-timing-function:cubic-bezier(0.23,1,0.32,1)]"
-                />
-                <div className="absolute inset-0 bg-black/40" /> {/* Dim overlay */}
+            {/* Ambient Background */}
+            <div className="absolute inset-0 z-0 bg-gradient-to-br from-wood-900 via-wood-800 to-wood-900">
+                <div className="absolute inset-0 bg-black/25" />
             </div>
 
             {/* Slides Container - Center Mode */}

@@ -27,14 +27,63 @@ export const logVisit = async (product: { id: string; name: string }) => {
     }
 };
 
+const compressImage = (file: File, maxDimension = 1200, quality = 0.82): Promise<File> => {
+    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+        return Promise.resolve(file);
+    }
+
+    return new Promise((resolve) => {
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+
+        img.onload = () => {
+            URL.revokeObjectURL(objectUrl);
+            const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
+            const width = Math.round(img.width * scale);
+            const height = Math.round(img.height * scale);
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                resolve(file);
+                return;
+            }
+
+            ctx.drawImage(img, 0, 0, width, height);
+            canvas.toBlob(
+                (blob) => {
+                    if (!blob || blob.size >= file.size) {
+                        resolve(file);
+                        return;
+                    }
+                    const baseName = file.name.replace(/\.[^.]+$/, '');
+                    resolve(new File([blob], `${baseName}.webp`, { type: 'image/webp' }));
+                },
+                'image/webp',
+                quality
+            );
+        };
+
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(file);
+        };
+
+        img.src = objectUrl;
+    });
+};
+
 export const uploadImage = async (file: File, bucket: string = 'products') => {
-    const fileExt = file.name.split('.').pop();
+    const optimizedFile = await compressImage(file);
+    const fileExt = optimizedFile.name.split('.').pop();
     const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`;
     const filePath = fileName;
 
     const { error } = await supabase.storage
         .from(bucket)
-        .upload(filePath, file);
+        .upload(filePath, optimizedFile, { contentType: optimizedFile.type });
 
     if (error) {
         throw error;
