@@ -192,6 +192,40 @@ try {
         jsonResponse(['ok' => true, 'service' => 'Atelie Leandra API']);
     }
 
+    // ONE-TIME SEED FROM BACKUP
+    if ($resource === 'seed' && $method === 'GET') {
+        $expected = hash_hmac('sha256', 'seed', JWT_SECRET);
+        if (!hash_equals($expected, $_GET['token'] ?? '')) {
+            jsonResponse(['error' => 'Unauthorized'], 403);
+        }
+        $seedFile = __DIR__ . '/seed_products.json';
+        if (!file_exists($seedFile)) {
+            jsonResponse(['error' => 'Seed file not found'], 404);
+        }
+        $items = json_decode(file_get_contents($seedFile), true) ?: [];
+        $inserted = 0;
+        $code = 101;
+        $stmt = $pdo->prepare('INSERT IGNORE INTO products (id, name, price, category, is_highlight, image_url, images, description, stock, code, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        foreach ($items as $item) {
+            $stmt->execute([
+                $item['id'] ?? uuidV4(),
+                $item['name'] ?? '',
+                (float)($item['price'] ?? 0),
+                $item['category'] ?: 'Linha Baby',
+                !empty($item['is_highlight']) ? 1 : 0,
+                $item['image_url'] ?? '',
+                json_encode([]),
+                $item['description'] ?? '',
+                0,
+                $code++,
+                $item['details'] ?: json_encode(new stdClass()),
+                $item['created_at'] ?? date('Y-m-d H:i:s'),
+            ]);
+            if ($stmt->rowCount() > 0) $inserted++;
+        }
+        jsonResponse(['ok' => true, 'inserted' => $inserted, 'total_in_seed' => count($items)]);
+    }
+
     // AUTH
     if ($resource === 'auth') {
         $action = $parts[1] ?? '';
