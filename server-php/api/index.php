@@ -832,33 +832,52 @@ try {
         }
     }
 
-    // GOOGLE DRIVE CATALOG (PUBLIC SHARED FOLDER)
+    // GOOGLE DRIVE CATALOG (PUBLIC SHARED FOLDER VIA EMBEDDED VIEW + SNAPSHOT FALLBACK)
     if ($resource === 'drive-catalog' && $method === 'GET') {
         requireAdmin();
         $folderId = trim($_GET['folder_id'] ?? (defined('DRIVE_FOLDER_ID') ? DRIVE_FOLDER_ID : '1jHiyBUpXEFPclJkXGX3B58-9v0kuQaN9'));
-        $apiKey = defined('FIREBASE_API_KEY') ? FIREBASE_API_KEY : '';
-        if (!$folderId || !$apiKey) {
-            jsonResponse(['files' => [], 'folder_id' => $folderId, 'configured' => false]);
+        $files = [];
+
+        if ($folderId) {
+            $ch = curl_init('https://drive.google.com/embeddedfolderview?id=' . urlencode($folderId));
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_TIMEOUT => 10,
+                CURLOPT_USERAGENT => 'Mozilla/5.0',
+            ]);
+            $html = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($httpCode === 200 && is_string($html)) {
+                if (preg_match_all('/id="entry-([^"]+)"[^>]*>.*?class="flip-entry-title">([^<]+)</s', $html, $matches, PREG_SET_ORDER)) {
+                    foreach ($matches as $m) {
+                        $fid = trim($m[1]);
+                        $fname = html_entity_decode(trim($m[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                        if (preg_match('/\.(jpe?g|png|webp|gif)$/i', $fname)) {
+                            $files[] = [
+                                'id' => $fid,
+                                'name' => $fname,
+                                'url' => 'https://lh3.googleusercontent.com/d/' . $fid,
+                                'thumbnail' => 'https://lh3.googleusercontent.com/d/' . $fid . '=w400',
+                            ];
+                        }
+                    }
+                }
+            }
         }
-        $q = urlencode("'$folderId' in parents and trashed = false and mimeType contains 'image/'");
-        $url = "https://www.googleapis.com/drive/v3/files?q=$q&fields=files(id,name,mimeType,thumbnailLink,webContentLink)&orderBy=modifiedTime%20desc&pageSize=100&key=" . urlencode($apiKey);
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
-        $resp = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($httpCode !== 200) {
-            jsonResponse(['error' => 'Não foi possível listar a pasta do Google Drive. Verifique se a Drive API está ativa e a pasta compartilhada.', 'details' => json_decode($resp ?: '{}', true)], 502);
+
+        if (empty($files)) {
+            $snapshotFile = __DIR__ . '/drive_catalog.json';
+            if (file_exists($snapshotFile)) {
+                $decoded = json_decode(file_get_contents($snapshotFile), true);
+                if (is_array($decoded)) {
+                    $files = $decoded;
+                }
+            }
         }
-        $data = json_decode($resp ?: '{}', true);
-        $files = array_map(function ($f) {
-            return [
-                'id' => $f['id'],
-                'name' => $f['name'],
-                'url' => 'https://lh3.googleusercontent.com/d/' . $f['id'],
-                'thumbnail' => $f['thumbnailLink'] ?? ('https://lh3.googleusercontent.com/d/' . $f['id']),
-            ];
-        }, $data['files'] ?? []);
+
         jsonResponse(['files' => $files, 'folder_id' => $folderId, 'configured' => true]);
     }
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, FolderOpen, Loader2, RefreshCw, X } from 'lucide-react';
+import { ExternalLink, FolderOpen, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 
 interface DriveFile {
@@ -20,6 +20,7 @@ export const DrivePickerModal: React.FC<DrivePickerModalProps> = ({ isOpen, onCl
     const [folderId, setFolderId] = useState('1jHiyBUpXEFPclJkXGX3B58-9v0kuQaN9');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [search, setSearch] = useState('');
 
     const loadFiles = async () => {
         setLoading(true);
@@ -44,7 +45,7 @@ export const DrivePickerModal: React.FC<DrivePickerModalProps> = ({ isOpen, onCl
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-[60]">
             <div className="bg-white rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl">
                 <div className="p-4 sm:p-5 border-b border-wood-200 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
@@ -77,7 +78,19 @@ export const DrivePickerModal: React.FC<DrivePickerModalProps> = ({ isOpen, onCl
                     </div>
                 </div>
 
-                <div className="p-4 sm:p-5 overflow-y-auto flex-1">
+                <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3">
+                    {!loading && !error && files.length > 0 && (
+                        <div className="relative">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                            <input
+                                type="text"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                placeholder={`Buscar entre ${files.length} fotos por nome (ex: caixa, mdf, porta joia)...`}
+                                className="w-full pl-9 pr-3 py-2 border border-wood-300 rounded-lg text-sm"
+                            />
+                        </div>
+                    )}
                     {loading ? (
                         <div className="py-12 flex flex-col items-center justify-center text-wood-600 gap-2">
                             <Loader2 className="animate-spin text-gold-500" size={32} />
@@ -94,7 +107,7 @@ export const DrivePickerModal: React.FC<DrivePickerModalProps> = ({ isOpen, onCl
                         </div>
                     ) : (
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                            {files.map((file) => (
+                            {files.filter((f) => f.name.toLowerCase().includes(search.toLowerCase())).map((file) => (
                                 <button
                                     key={file.id}
                                     type="button"
