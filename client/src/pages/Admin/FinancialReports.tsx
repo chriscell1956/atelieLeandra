@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Trash2, DollarSign, Loader2 } from 'lucide-react';
-import { addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, where } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { apiRequest } from '../../lib/api';
 import { Link } from 'react-router-dom';
 
 interface Product {
@@ -45,12 +44,12 @@ export const FinancialReports: React.FC = () => {
   const fetchInitialData = async () => {
     setLoading(true);
     try {
-      const [productsSnap, materialsSnap] = await Promise.all([
-        getDocs(query(collection(db, 'products'), orderBy('name'))),
-        getDocs(query(collection(db, 'raw_materials'), orderBy('name'))),
+      const [productsList, materialsList] = await Promise.all([
+        apiRequest<Product[]>('/products'),
+        apiRequest<RawMaterial[]>('/materials'),
       ]);
-      setProducts(productsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Product)));
-      setMaterials(materialsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as RawMaterial)));
+      setProducts(productsList);
+      setMaterials(materialsList);
     } catch (err) {
       console.error('Error fetching financial data:', err);
     }
@@ -61,20 +60,7 @@ export const FinancialReports: React.FC = () => {
     setSelectedProduct(product);
     setRecipe([]);
     try {
-      const snap = await getDocs(query(collection(db, 'product_materials'), where('product_id', '==', product.id)));
-      const items: ProductMaterial[] = snap.docs
-        .map((d) => {
-          const raw = d.data();
-          const mat = materials.find((m) => m.id === raw.material_id);
-          if (!mat) return null;
-          return {
-            id: d.id,
-            material_id: raw.material_id,
-            quantity_used: raw.quantity_used,
-            raw_materials: mat,
-          };
-        })
-        .filter(Boolean) as ProductMaterial[];
+      const items = await apiRequest<ProductMaterial[]>(`/product-materials?product_id=${encodeURIComponent(product.id)}`);
       setRecipe(items);
     } catch (err) {
       console.error('Error fetching recipe:', err);
@@ -91,13 +77,16 @@ export const FinancialReports: React.FC = () => {
     const qty = parseFloat(quantityUsed);
 
     try {
-      const ref = await addDoc(collection(db, 'product_materials'), {
-        product_id: selectedProduct.id,
-        material_id: selectedMaterialId,
-        quantity_used: qty,
+      const created = await apiRequest<{ id: string }>('/product-materials', {
+        method: 'POST',
+        body: JSON.stringify({
+          product_id: selectedProduct.id,
+          material_id: selectedMaterialId,
+          quantity_used: qty,
+        }),
       });
       setRecipe([...recipe, {
-        id: ref.id,
+        id: created.id,
         material_id: selectedMaterialId,
         quantity_used: qty,
         raw_materials: materialToAdd,
@@ -111,7 +100,7 @@ export const FinancialReports: React.FC = () => {
 
   const removeMaterialFromRecipe = async (id: string) => {
     try {
-      await deleteDoc(doc(db, 'product_materials', id));
+      await apiRequest(`/product-materials/${id}`, { method: 'DELETE' });
       setRecipe(recipe.filter(item => item.id !== id));
     } catch (err) {
       console.error('Error removing material:', err);

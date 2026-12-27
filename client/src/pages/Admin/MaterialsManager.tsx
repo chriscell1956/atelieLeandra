@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, PackagePlus, Receipt, Search, Upload, Loader2, Camera } from 'lucide-react';
-import { addDoc, collection, doc, getDocs, orderBy, query, updateDoc } from 'firebase/firestore';
-import { db, uploadImage } from '../../lib/firebase';
+import { apiRequest, uploadImage } from '../../lib/api';
 import { Link } from 'react-router-dom';
 
 interface RawMaterial {
@@ -48,8 +47,8 @@ export const MaterialsManager: React.FC = () => {
   const fetchMaterials = async () => {
     setLoading(true);
     try {
-      const snap = await getDocs(query(collection(db, 'raw_materials'), orderBy('name')));
-      setMaterials(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RawMaterial)));
+      const list = await apiRequest<RawMaterial[]>('/materials');
+      setMaterials(list);
     } catch (error) {
       console.error('Error fetching materials:', error);
     }
@@ -61,7 +60,7 @@ export const MaterialsManager: React.FC = () => {
       if (!e.target.files || e.target.files.length === 0) return;
       const file = e.target.files[0];
       setIsUploading(true);
-      const url = await uploadImage(file, 'materials');
+      const url = await uploadImage(file);
       setPhotoUrl(url);
     } catch (error) {
       console.error('Upload error:', error);
@@ -81,24 +80,28 @@ export const MaterialsManager: React.FC = () => {
     }
 
     try {
-      const materialRef = await addDoc(collection(db, 'raw_materials'), {
-        name,
-        unit,
-        unit_size: unitSize ? parseFloat(unitSize) : null,
-        photo_url: photoUrl || null,
-        last_cost: cost,
-        average_cost: cost,
-        last_supplier: initialSupplier || null,
-        created_at: new Date().toISOString(),
+      const created = await apiRequest<{ id: string }>('/materials', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          unit,
+          unit_size: unitSize ? parseFloat(unitSize) : null,
+          photo_url: photoUrl || null,
+          last_cost: cost,
+          average_cost: cost,
+          last_supplier: initialSupplier || null,
+        }),
       });
 
       if (initialPrice && initialQuantity) {
-        await addDoc(collection(db, 'purchases'), {
-          material_id: materialRef.id,
-          price: parseFloat(initialPrice),
-          quantity: parseFloat(initialQuantity),
-          supplier: initialSupplier || null,
-          created_at: new Date().toISOString(),
+        await apiRequest('/purchases', {
+          method: 'POST',
+          body: JSON.stringify({
+            material_id: created.id,
+            price: parseFloat(initialPrice),
+            quantity: parseFloat(initialQuantity),
+            supplier: initialSupplier || null,
+          }),
         });
       }
 
@@ -118,17 +121,22 @@ export const MaterialsManager: React.FC = () => {
     const numQty = parseFloat(quantity);
 
     try {
-      await addDoc(collection(db, 'purchases'), {
-        material_id: selectedMaterial.id,
-        price: numPrice,
-        quantity: numQty,
-        supplier: supplier || null,
-        created_at: new Date().toISOString(),
+      await apiRequest('/purchases', {
+        method: 'POST',
+        body: JSON.stringify({
+          material_id: selectedMaterial.id,
+          price: numPrice,
+          quantity: numQty,
+          supplier: supplier || null,
+        }),
       });
 
-      await updateDoc(doc(db, 'raw_materials', selectedMaterial.id), {
-        last_cost: numPrice / numQty,
-        last_supplier: supplier || null,
+      await apiRequest(`/materials/${selectedMaterial.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          last_cost: numPrice / numQty,
+          last_supplier: supplier || null,
+        }),
       });
 
       setShowPurchaseModal(false);

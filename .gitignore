@@ -16,3 +16,5 @@ ajax.googleapis.com/
 cdn-cgi/
 connect.facebook.net/
 assets/
+server-php/api/config.php
+deploy-hostinger/

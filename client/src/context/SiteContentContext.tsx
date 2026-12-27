@@ -1,10 +1,9 @@
 import * as React from 'react';
 import { createContext, useContext, useState, useEffect } from 'react';
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { apiRequest } from '../lib/api';
 
 export interface CarouselSlide {
-    id: string;
+    id: string | number;
     title: string;
     subtitle: string;
     image: string;
@@ -31,9 +30,7 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const fetchSlides = async () => {
         try {
-            const q = query(collection(db, 'carousel_slides'), orderBy('created_at', 'asc'));
-            const snap = await getDocs(q);
-            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as CarouselSlide));
+            const list = await apiRequest<CarouselSlide[]>('/slides');
             setSlides(list);
         } catch (err) {
             console.error('Error fetching slides:', err);
@@ -42,34 +39,34 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const updateSlide = async (id: string | number, data: Partial<CarouselSlide>) => {
         try {
-            await updateDoc(doc(db, 'carousel_slides', String(id)), data as Record<string, unknown>);
+            await apiRequest(`/slides/${id}`, {
+                method: 'PUT',
+                body: JSON.stringify(data),
+            });
             await fetchSlides();
         } catch (err: any) {
             alert('Erro ao atualizar slide: ' + (err?.message || 'Erro desconhecido'));
-            console.error('Firestore error updating slide:', err);
         }
     };
 
     const addSlide = async (data: Omit<CarouselSlide, 'id'>) => {
         try {
-            await addDoc(collection(db, 'carousel_slides'), {
-                ...data,
-                created_at: new Date().toISOString(),
+            await apiRequest('/slides', {
+                method: 'POST',
+                body: JSON.stringify(data),
             });
             await fetchSlides();
         } catch (err: any) {
             alert('Erro ao adicionar slide: ' + (err?.message || 'Erro desconhecido'));
-            console.error('Firestore error adding slide:', err);
         }
     };
 
     const removeSlide = async (id: string | number) => {
         try {
-            await deleteDoc(doc(db, 'carousel_slides', String(id)));
+            await apiRequest(`/slides/${id}`, { method: 'DELETE' });
             await fetchSlides();
         } catch (err: any) {
             alert('Erro ao remover slide: ' + (err?.message || 'Erro desconhecido'));
-            console.error('Firestore error removing slide:', err);
         }
     };
 

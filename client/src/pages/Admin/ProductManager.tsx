@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2, X, Image as ImageIcon, ArrowLeft } from 'lucide-react';
-import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore';
-import { db, uploadImage } from '../../lib/firebase';
+import { apiRequest, uploadImage } from '../../lib/api';
 import { getImageUrl } from '../../lib/imageHelper';
 import { Link } from 'react-router-dom';
 
@@ -44,10 +43,7 @@ export const ProductManager: React.FC = () => {
     const fetchProducts = async () => {
         setIsLoading(true);
         try {
-            const snap = await getDocs(collection(db, 'products'));
-            const list = snap.docs
-                .map((d) => ({ id: d.id, ...d.data() } as Product))
-                .sort((a: any, b: any) => (b.created_at || '').localeCompare(a.created_at || ''));
+            const list = await apiRequest<Product[]>('/products');
             setProducts(list);
         } catch (error) {
             console.error('Error fetching products:', error);
@@ -135,7 +131,10 @@ export const ProductManager: React.FC = () => {
                 created_at: (editingProduct as any)?.created_at || new Date().toISOString(),
             };
 
-            await setDoc(doc(db, 'products', productId), productToSave, { merge: true });
+            await apiRequest('/products', {
+                method: 'POST',
+                body: JSON.stringify(productToSave),
+            });
             await fetchProducts();
             setShowModal(false);
             setEditingProduct(null);
@@ -157,7 +156,7 @@ export const ProductManager: React.FC = () => {
     const handleDelete = async (id: string) => {
         if (window.confirm('Tem certeza que deseja excluir este produto?')) {
             try {
-                await deleteDoc(doc(db, 'products', id));
+                await apiRequest(`/products/${id}`, { method: 'DELETE' });
                 fetchProducts();
             } catch (error: any) {
                 alert('Erro ao excluir: ' + (error?.message || 'Erro desconhecido'));

@@ -1,14 +1,6 @@
 import * as React from 'react';
 import { createContext, useState, useContext } from 'react';
-import {
-    signInWithEmailAndPassword,
-    createUserWithEmailAndPassword,
-    signOut,
-    onAuthStateChanged,
-    updateProfile,
-} from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import { apiRequest, getToken, setToken } from '../lib/api';
 
 interface User {
     id: string;
@@ -25,56 +17,40 @@ interface AuthContextType {
     isLoading: boolean;
 }
 
-const ADMIN_EMAIL = 'leandraribeiro.lr.lr@gmail.com';
-
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [user, setUser] = useState<User | null>(null);
     const [isLoading, setIsLoading] = useState(true);
 
-    const fetchUserProfile = async (firebaseUser: import('firebase/auth').User) => {
-        let name = firebaseUser.displayName || '';
-
-        if (!name) {
-            try {
-                const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
-                if (snap.exists()) {
-                    name = snap.data().name || '';
-                }
-            } catch (err) {
-                console.error('Error loading user profile:', err);
-            }
-        }
-
-        const email = firebaseUser.email || '';
-        setUser({
-            id: firebaseUser.uid,
-            email,
-            name: name || 'Usuário',
-            role: email.toLowerCase() === ADMIN_EMAIL ? 'admin' : 'user',
-        });
-    };
-
     React.useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-            if (firebaseUser) {
-                await fetchUserProfile(firebaseUser);
-            } else {
-                setUser(null);
-            }
+        const token = getToken();
+        if (!token) {
             setIsLoading(false);
-        });
-
-        return () => unsubscribe();
+            return;
+        }
+        apiRequest<{ user: User | null }>('/auth/me')
+            .then((res) => {
+                setUser(res.user);
+            })
+            .catch(() => {
+                setToken(null);
+                setUser(null);
+            })
+            .finally(() => setIsLoading(false));
     }, []);
 
     const login = async (email: string, password: string) => {
         setIsLoading(true);
         try {
-            const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+            const res = await apiRequest<{ user: User; token: string }>('/auth/login', {
+                method: 'POST',
+                body: JSON.stringify({ email: email.trim(), password }),
+            });
+            setToken(res.token);
+            setUser(res.user);
             setIsLoading(false);
-            return !!cred.user;
+            return true;
         } catch (err: any) {
             setIsLoading(false);
             return err?.message || 'Credenciais inválidas';
@@ -84,15 +60,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const signup = async (name: string, email: string, password: string, phone: string) => {
         setIsLoading(true);
         try {
-            const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-            await updateProfile(cred.user, { displayName: name });
-            await setDoc(doc(db, 'users', cred.user.uid), {
-                id: cred.user.uid,
-                email: email.trim(),
-                name,
-                phone,
-                created_at: new Date().toISOString(),
+            const res = await apiRequest<{ user: User; token: string }>('/auth/signup', {
+                method: 'POST',
+                body: JSON.stringify({ name, email: email.trim(), password, phone }),
             });
+            setToken(res.token);
+            setUser(res.user);
             setIsLoading(false);
             return true;
         } catch (err: any) {
@@ -101,8 +74,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
     };
 
-    const logout = async () => {
-        await signOut(auth);
+    const logout = () => {
+        setToken(null);
         setUser(null);
     };
 

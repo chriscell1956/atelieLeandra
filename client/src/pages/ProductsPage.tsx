@@ -4,8 +4,7 @@ import { Search } from 'lucide-react';
 import { ProductCard } from '../components/ProductCard';
 import { ProductDetailsModal } from '../components/ProductDetailsModal';
 import { useCart } from '../context/CartContext';
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { apiRequest } from '../lib/api';
 
 export const ProductsPage: React.FC = () => {
     const [products, setProducts] = useState<any[]>([]);
@@ -49,10 +48,7 @@ export const ProductsPage: React.FC = () => {
     const fetchProducts = async () => {
         setIsLoading(true);
         try {
-            const snap = await getDocs(collection(db, 'products'));
-            const data = snap.docs
-                .map((d) => ({ id: d.id, ...d.data() } as any))
-                .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+            const data = await apiRequest<any[]>('/products');
             setProducts(data);
             setFilteredProducts(data);
         } catch (err) {
@@ -67,10 +63,8 @@ export const ProductsPage: React.FC = () => {
         if (productId) {
             const fetchProductById = async () => {
                 try {
-                    const snap = await getDoc(doc(db, 'products', productId));
-                    if (snap.exists()) {
-                        setSelectedProduct({ id: snap.id, ...snap.data() });
-                    }
+                    const data = await apiRequest<any>(`/products/${productId}`);
+                    setSelectedProduct(data);
                 } catch (err) {
                     console.error('Error fetching product:', err);
                 }

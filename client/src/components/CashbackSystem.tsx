@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Star, Send } from 'lucide-react';
-import { collection, addDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { apiRequest } from '../lib/api';
 
 export const CashbackSystem: React.FC = () => {
     const [feedback, setFeedback] = useState('');
@@ -15,11 +14,13 @@ export const CashbackSystem: React.FC = () => {
         setIsSubmitting(true);
 
         try {
-            await addDoc(collection(db, 'feedbacks'), {
-                name: name || 'Anônimo',
-                email,
-                message: feedback,
-                created_at: new Date().toISOString(),
+            await apiRequest('/feedbacks', {
+                method: 'POST',
+                body: JSON.stringify({
+                    name: name || 'Anônimo',
+                    email,
+                    message: feedback,
+                }),
             });
             setSubmitted(true);
         } catch {

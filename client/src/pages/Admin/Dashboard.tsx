@@ -3,8 +3,7 @@ import { LayoutDashboard, Package, ShoppingCart, Users, Power, ArrowLeft, Image 
 import { useAuth } from '../../context/AuthContext';
 import { useSiteContent } from '../../context/SiteContentContext';
 import { Link } from 'react-router-dom';
-import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { apiRequest } from '../../lib/api';
 
 export const Dashboard: React.FC = () => {
     const { user, logout } = useAuth();
@@ -182,19 +181,19 @@ const OverviewTab = () => {
         const fetchStats = async () => {
             setIsLoading(true);
             try {
-                const [productsSnap, clientsSnap, feedbacksSnap] = await Promise.all([
-                    getDocs(collection(db, 'products')),
-                    getDocs(collection(db, 'users')),
-                    getDocs(query(collection(db, 'feedbacks'), orderBy('created_at', 'desc'), limit(5))),
+                const [productsData, clientsData, feedbacksData] = await Promise.all([
+                    apiRequest<any[]>('/products'),
+                    apiRequest<any[]>('/users'),
+                    apiRequest<any[]>('/feedbacks'),
                 ]);
 
                 setStats({
                     sales: 0,
-                    products: productsSnap.size,
-                    clients: clientsSnap.size,
+                    products: productsData.length,
+                    clients: clientsData.length,
                 });
 
-                setFeedbacks(feedbacksSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+                setFeedbacks(feedbacksData.slice(0, 5));
             } catch (err) {
                 console.error('Error fetching dashboard stats:', err);
             }
@@ -281,8 +280,8 @@ const ClientsView = () => {
     const fetchClients = async () => {
         setIsLoading(true);
         try {
-            const snap = await getDocs(query(collection(db, 'users'), orderBy('created_at', 'desc')));
-            setClients(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            const data = await apiRequest<any[]>('/users');
+            setClients(data);
         } catch (err) {
             console.error('Error fetching clients:', err);
         }
@@ -336,8 +335,8 @@ const AnalyticsView = () => {
     const fetchLogs = async () => {
         setIsLoading(true);
         try {
-            const snap = await getDocs(query(collection(db, 'access_logs'), orderBy('visited_at', 'desc'), limit(50)));
-            setLogs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            const data = await apiRequest<any[]>('/logs');
+            setLogs(data);
         } catch (err) {
             console.error('Error fetching logs:', err);
         }

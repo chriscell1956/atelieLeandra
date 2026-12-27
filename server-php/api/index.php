@@ -1,0 +1,563 @@
+<?php
+header('Content-Type: application/json; charset=utf-8');
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization');
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+require_once __DIR__ . '/config.php';
+
+define('ADMIN_EMAIL', 'leandraribeiro.lr.lr@gmail.com');
+
+function jsonResponse($data, int $status = 200): void {
+    http_response_code($status);
+    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+function getPdo(): PDO {
+    static $pdo = null;
+    if ($pdo === null) {
+        $dsn = 'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4';
+        $pdo = new PDO($dsn, DB_USER, DB_PASS, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        ensureSchema($pdo);
+    }
+    return $pdo;
+}
+
+function ensureSchema(PDO $pdo): void {
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS users (
+            id VARCHAR(64) PRIMARY KEY,
+            name VARCHAR(255) NOT NULL,
+            email VARCHAR(255) NOT NULL UNIQUE,
+            phone VARCHAR(64) DEFAULT '',
+            password_hash VARCHAR(255) NOT NULL,
+            role VARCHAR(20) NOT NULL DEFAULT 'user',
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS products (
+            id VARCHAR(64) PRIMARY KEY,
+            name VARCHAR(255) NOT NULL,
+            price DECIMAL(10,2) NOT NULL DEFAULT 0,
+            category VARCHAR(100) NOT NULL DEFAULT 'Geral',
+            is_highlight TINYINT(1) NOT NULL DEFAULT 0,
+            image_url TEXT,
+            images JSON,
+            description TEXT,
+            stock INT NOT NULL DEFAULT 0,
+            code INT DEFAULT NULL,
+            details JSON,
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS carousel_slides (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            title VARCHAR(255) NOT NULL,
+            subtitle TEXT,
+            image TEXT NOT NULL,
+            button_text VARCHAR(100) DEFAULT 'Ver Mais',
+            link VARCHAR(255) DEFAULT '',
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS feedbacks (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(255) DEFAULT 'Anônimo',
+            email VARCHAR(255) DEFAULT '',
+            message TEXT NOT NULL,
+            rating INT NOT NULL DEFAULT 5,
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS access_logs (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            product_id VARCHAR(64) NOT NULL,
+            product_name VARCHAR(255) NOT NULL,
+            user_email VARCHAR(255) DEFAULT NULL,
+            visited_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS raw_materials (
+            id VARCHAR(64) PRIMARY KEY,
+            name VARCHAR(255) NOT NULL,
+            photo_url TEXT,
+            unit VARCHAR(50) DEFAULT 'unidade',
+            unit_size DECIMAL(10,2) DEFAULT NULL,
+            last_cost DECIMAL(10,2) NOT NULL DEFAULT 0,
+            average_cost DECIMAL(10,2) NOT NULL DEFAULT 0,
+            last_supplier VARCHAR(255) DEFAULT NULL,
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS product_materials (
+            id VARCHAR(64) PRIMARY KEY,
+            product_id VARCHAR(64) NOT NULL,
+            material_id VARCHAR(64) NOT NULL,
+            quantity_used DECIMAL(10,3) NOT NULL DEFAULT 1
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS purchases (
+            id VARCHAR(64) PRIMARY KEY,
+            material_id VARCHAR(64) NOT NULL,
+            price DECIMAL(10,2) NOT NULL,
+            quantity DECIMAL(10,3) NOT NULL,
+            supplier VARCHAR(255) DEFAULT NULL,
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    ");
+}
+
+function base64UrlEncode(string $data): string {
+    return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+}
+
+function base64UrlDecode(string $data): string {
+    return base64_decode(strtr($data, '-_', '+/'));
+}
+
+function createToken(array $payload): string {
+    $header = base64UrlEncode(json_encode(['alg' => 'HS256', 'typ' => 'JWT']));
+    $payload['exp'] = time() + 60 * 60 * 24 * 30; // 30 days
+    $body = base64UrlEncode(json_encode($payload));
+    $sig = base64UrlEncode(hash_hmac('sha256', "$header.$body", JWT_SECRET, true));
+    return "$header.$body.$sig";
+}
+
+function getAuthUser(): ?array {
+    $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    if (!preg_match('/Bearer\s+(.+)/i', $authHeader, $m)) {
+        return null;
+    }
+    $parts = explode('.', trim($m[1]));
+    if (count($parts) !== 3) return null;
+    [$header, $body, $sig] = $parts;
+    $expected = base64UrlEncode(hash_hmac('sha256', "$header.$body", JWT_SECRET, true));
+    if (!hash_equals($expected, $sig)) return null;
+    $data = json_decode(base64UrlDecode($body), true);
+    if (!$data || ($data['exp'] ?? 0) < time()) return null;
+    return $data;
+}
+
+function requireAdmin(): array {
+    $user = getAuthUser();
+    if (!$user || ($user['role'] ?? '') !== 'admin') {
+        jsonResponse(['error' => 'Acesso restrito à administradora.'], 403);
+    }
+    return $user;
+}
+
+function getJsonBody(): array {
+    $raw = file_get_contents('php://input');
+    $decoded = json_decode($raw ?: '{}', true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+function uuidV4(): string {
+    $data = random_bytes(16);
+    $data[6] = chr((ord($data[6]) & 0x0f) | 0x40);
+    $data[8] = chr((ord($data[8]) & 0x3f) | 0x80);
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($data), 4));
+}
+
+function mapProductRow(array $row): array {
+    $row['price'] = (float)$row['price'];
+    $row['is_highlight'] = (bool)$row['is_highlight'];
+    $row['stock'] = (int)$row['stock'];
+    $row['code'] = $row['code'] !== null ? (int)$row['code'] : null;
+    $row['images'] = $row['images'] ? json_decode($row['images'], true) : [];
+    $row['details'] = $row['details'] ? json_decode($row['details'], true) : [];
+    return $row;
+}
+
+$route = trim($_GET['route'] ?? '', '/');
+$method = $_SERVER['REQUEST_METHOD'];
+$parts = $route === '' ? [] : explode('/', $route);
+$resource = $parts[0] ?? '';
+$id = $parts[1] ?? null;
+
+try {
+    $pdo = getPdo();
+
+    // HEALTH
+    if ($resource === '' || $resource === 'health') {
+        jsonResponse(['ok' => true, 'service' => 'Atelie Leandra API']);
+    }
+
+    // AUTH
+    if ($resource === 'auth') {
+        $action = $parts[1] ?? '';
+
+        if ($action === 'signup' && $method === 'POST') {
+            $b = getJsonBody();
+            $email = strtolower(trim($b['email'] ?? ''));
+            $password = $b['password'] ?? '';
+            $name = trim($b['name'] ?? '');
+            $phone = trim($b['phone'] ?? '');
+
+            if (!$email || strlen($password) < 6 || !$name) {
+                jsonResponse(['error' => 'Preencha nome, e-mail e senha (mínimo 6 caracteres).'], 400);
+            }
+
+            $stmt = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+            $stmt->execute([$email]);
+            if ($stmt->fetch()) {
+                jsonResponse(['error' => 'Este e-mail já está cadastrado.'], 409);
+            }
+
+            $uid = uuidV4();
+            $role = ($email === ADMIN_EMAIL) ? 'admin' : 'user';
+            $hash = password_hash($password, PASSWORD_DEFAULT);
+
+            $ins = $pdo->prepare('INSERT INTO users (id, name, email, phone, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            $ins->execute([$uid, $name, $email, $phone, $hash, $role, date('Y-m-d H:i:s')]);
+
+            $userObj = ['id' => $uid, 'email' => $email, 'name' => $name, 'role' => $role];
+            jsonResponse(['user' => $userObj, 'token' => createToken($userObj)], 201);
+        }
+
+        if ($action === 'login' && $method === 'POST') {
+            $b = getJsonBody();
+            $email = strtolower(trim($b['email'] ?? ''));
+            $password = $b['password'] ?? '';
+
+            $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ?');
+            $stmt->execute([$email]);
+            $u = $stmt->fetch();
+
+            if (!$u || !password_verify($password, $u['password_hash'])) {
+                jsonResponse(['error' => 'E-mail ou senha inválidos.'], 401);
+            }
+
+            $role = ($email === ADMIN_EMAIL) ? 'admin' : ($u['role'] ?: 'user');
+            $userObj = ['id' => $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'role' => $role];
+            jsonResponse(['user' => $userObj, 'token' => createToken($userObj)]);
+        }
+
+        if ($action === 'me' && $method === 'GET') {
+            $user = getAuthUser();
+            if (!$user) jsonResponse(['user' => null]);
+            jsonResponse(['user' => [
+                'id' => $user['id'],
+                'email' => $user['email'],
+                'name' => $user['name'],
+                'role' => $user['role'],
+            ]]);
+        }
+    }
+
+    // PRODUCTS
+    if ($resource === 'products') {
+        if ($method === 'GET') {
+            if ($id) {
+                $stmt = $pdo->prepare('SELECT * FROM products WHERE id = ?');
+                $stmt->execute([$id]);
+                $row = $stmt->fetch();
+                if (!$row) jsonResponse(['error' => 'Produto não encontrado'], 404);
+                jsonResponse(mapProductRow($row));
+            }
+            $highlight = isset($_GET['highlight']) && $_GET['highlight'] === '1';
+            $sql = $highlight
+                ? 'SELECT * FROM products WHERE is_highlight = 1 ORDER BY created_at DESC'
+                : 'SELECT * FROM products ORDER BY created_at DESC';
+            $rows = $pdo->query($sql)->fetchAll();
+            jsonResponse(array_map('mapProductRow', $rows));
+        }
+
+        if ($method === 'POST' || $method === 'PUT') {
+            requireAdmin();
+            $b = getJsonBody();
+            $pid = $id ?: ($b['id'] ?? uuidV4());
+
+            $stmt = $pdo->prepare('SELECT id, created_at, code FROM products WHERE id = ?');
+            $stmt->execute([$pid]);
+            $existing = $stmt->fetch();
+
+            $code = isset($b['code']) && $b['code'] !== '' ? (int)$b['code'] : ($existing['code'] ?? null);
+            if (!$code) {
+                $maxCode = (int)$pdo->query('SELECT COALESCE(MAX(code), 100) FROM products')->fetchColumn();
+                $code = max(101, $maxCode + 1);
+            }
+
+            $imagesJson = json_encode($b['images'] ?? []);
+            $detailsJson = json_encode($b['details'] ?? new stdClass());
+            $createdAt = $existing['created_at'] ?? date('Y-m-d H:i:s');
+
+            if ($existing) {
+                $upd = $pdo->prepare('UPDATE products SET name=?, price=?, category=?, is_highlight=?, image_url=?, images=?, description=?, stock=?, code=?, details=? WHERE id=?');
+                $upd->execute([
+                    $b['name'] ?? '',
+                    (float)($b['price'] ?? 0),
+                    $b['category'] ?? 'Geral',
+                    !empty($b['is_highlight']) ? 1 : 0,
+                    $b['image_url'] ?? '',
+                    $imagesJson,
+                    $b['description'] ?? '',
+                    (int)($b['stock'] ?? 0),
+                    $code,
+                    $detailsJson,
+                    $pid,
+                ]);
+            } else {
+                $ins = $pdo->prepare('INSERT INTO products (id, name, price, category, is_highlight, image_url, images, description, stock, code, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                $ins->execute([
+                    $pid,
+                    $b['name'] ?? '',
+                    (float)($b['price'] ?? 0),
+                    $b['category'] ?? 'Geral',
+                    !empty($b['is_highlight']) ? 1 : 0,
+                    $b['image_url'] ?? '',
+                    $imagesJson,
+                    $b['description'] ?? '',
+                    (int)($b['stock'] ?? 0),
+                    $code,
+                    $detailsJson,
+                    $createdAt,
+                ]);
+            }
+
+            $stmt = $pdo->prepare('SELECT * FROM products WHERE id = ?');
+            $stmt->execute([$pid]);
+            jsonResponse(mapProductRow($stmt->fetch()));
+        }
+
+        if ($method === 'DELETE' && $id) {
+            requireAdmin();
+            $pdo->prepare('DELETE FROM products WHERE id = ?')->execute([$id]);
+            jsonResponse(['ok' => true]);
+        }
+    }
+
+    // CAROUSEL SLIDES
+    if ($resource === 'slides') {
+        if ($method === 'GET') {
+            $rows = $pdo->query('SELECT * FROM carousel_slides ORDER BY id ASC')->fetchAll();
+            jsonResponse($rows);
+        }
+        if ($method === 'POST') {
+            requireAdmin();
+            $b = getJsonBody();
+            $ins = $pdo->prepare('INSERT INTO carousel_slides (title, subtitle, image, button_text, link, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+            $ins->execute([
+                $b['title'] ?? '',
+                $b['subtitle'] ?? '',
+                $b['image'] ?? '',
+                $b['button_text'] ?? 'Ver Mais',
+                $b['link'] ?? '',
+                date('Y-m-d H:i:s'),
+            ]);
+            jsonResponse(['id' => $pdo->lastInsertId()], 201);
+        }
+        if ($method === 'PUT' && $id) {
+            requireAdmin();
+            $b = getJsonBody();
+            $fields = [];
+            $vals = [];
+            foreach (['title', 'subtitle', 'image', 'button_text', 'link'] as $k) {
+                if (array_key_exists($k, $b)) {
+                    $fields[] = "$k = ?";
+                    $vals[] = $b[$k];
+                }
+            }
+            if ($fields) {
+                $vals[] = $id;
+                $pdo->prepare('UPDATE carousel_slides SET ' . implode(', ', $fields) . ' WHERE id = ?')->execute($vals);
+            }
+            jsonResponse(['ok' => true]);
+        }
+        if ($method === 'DELETE' && $id) {
+            requireAdmin();
+            $pdo->prepare('DELETE FROM carousel_slides WHERE id = ?')->execute([$id]);
+            jsonResponse(['ok' => true]);
+        }
+    }
+
+    // USERS (ADMIN)
+    if ($resource === 'users' && $method === 'GET') {
+        requireAdmin();
+        $rows = $pdo->query('SELECT id, name, email, phone, role, created_at FROM users ORDER BY created_at DESC')->fetchAll();
+        jsonResponse($rows);
+    }
+
+    // FEEDBACKS
+    if ($resource === 'feedbacks') {
+        if ($method === 'GET') {
+            requireAdmin();
+            $rows = $pdo->query('SELECT * FROM feedbacks ORDER BY created_at DESC LIMIT 20')->fetchAll();
+            jsonResponse($rows);
+        }
+        if ($method === 'POST') {
+            $b = getJsonBody();
+            $ins = $pdo->prepare('INSERT INTO feedbacks (name, email, message, rating, created_at) VALUES (?, ?, ?, ?, ?)');
+            $ins->execute([
+                $b['name'] ?? 'Anônimo',
+                $b['email'] ?? '',
+                $b['message'] ?? '',
+                (int)($b['rating'] ?? 5),
+                date('Y-m-d H:i:s'),
+            ]);
+            jsonResponse(['ok' => true], 201);
+        }
+    }
+
+    // ACCESS LOGS
+    if ($resource === 'logs') {
+        if ($method === 'GET') {
+            requireAdmin();
+            $rows = $pdo->query('SELECT * FROM access_logs ORDER BY visited_at DESC LIMIT 50')->fetchAll();
+            jsonResponse($rows);
+        }
+        if ($method === 'POST') {
+            $b = getJsonBody();
+            $user = getAuthUser();
+            $ins = $pdo->prepare('INSERT INTO access_logs (product_id, product_name, user_email, visited_at) VALUES (?, ?, ?, ?)');
+            $ins->execute([
+                $b['product_id'] ?? '',
+                $b['product_name'] ?? '',
+                $user['email'] ?? ($b['user_email'] ?? null),
+                date('Y-m-d H:i:s'),
+            ]);
+            jsonResponse(['ok' => true], 201);
+        }
+    }
+
+    // RAW MATERIALS
+    if ($resource === 'materials') {
+        requireAdmin();
+        if ($method === 'GET') {
+            $rows = $pdo->query('SELECT * FROM raw_materials ORDER BY name ASC')->fetchAll();
+            foreach ($rows as &$r) {
+                $r['unit_size'] = $r['unit_size'] !== null ? (float)$r['unit_size'] : null;
+                $r['last_cost'] = (float)$r['last_cost'];
+                $r['average_cost'] = (float)$r['average_cost'];
+            }
+            jsonResponse($rows);
+        }
+        if ($method === 'POST') {
+            $b = getJsonBody();
+            $mid = uuidV4();
+            $ins = $pdo->prepare('INSERT INTO raw_materials (id, name, photo_url, unit, unit_size, last_cost, average_cost, last_supplier, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $ins->execute([
+                $mid,
+                $b['name'] ?? '',
+                $b['photo_url'] ?? null,
+                $b['unit'] ?? 'unidade',
+                isset($b['unit_size']) && $b['unit_size'] !== '' ? (float)$b['unit_size'] : null,
+                (float)($b['last_cost'] ?? 0),
+                (float)($b['average_cost'] ?? ($b['last_cost'] ?? 0)),
+                $b['last_supplier'] ?? null,
+                date('Y-m-d H:i:s'),
+            ]);
+            jsonResponse(['id' => $mid], 201);
+        }
+        if ($method === 'PUT' && $id) {
+            $b = getJsonBody();
+            $upd = $pdo->prepare('UPDATE raw_materials SET last_cost = ?, last_supplier = ? WHERE id = ?');
+            $upd->execute([
+                (float)($b['last_cost'] ?? 0),
+                $b['last_supplier'] ?? null,
+                $id,
+            ]);
+            jsonResponse(['ok' => true]);
+        }
+    }
+
+    // PURCHASES
+    if ($resource === 'purchases' && $method === 'POST') {
+        requireAdmin();
+        $b = getJsonBody();
+        $pid = uuidV4();
+        $ins = $pdo->prepare('INSERT INTO purchases (id, material_id, price, quantity, supplier, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+        $ins->execute([
+            $pid,
+            $b['material_id'] ?? '',
+            (float)($b['price'] ?? 0),
+            (float)($b['quantity'] ?? 1),
+            $b['supplier'] ?? null,
+            date('Y-m-d H:i:s'),
+        ]);
+        jsonResponse(['id' => $pid], 201);
+    }
+
+    // PRODUCT MATERIALS (RECIPES)
+    if ($resource === 'product-materials') {
+        requireAdmin();
+        if ($method === 'GET') {
+            $productId = $_GET['product_id'] ?? '';
+            $stmt = $pdo->prepare('
+                SELECT pm.id, pm.product_id, pm.material_id, pm.quantity_used,
+                       rm.name AS m_name, rm.unit AS m_unit, rm.unit_size AS m_unit_size, rm.last_cost AS m_last_cost
+                FROM product_materials pm
+                JOIN raw_materials rm ON rm.id = pm.material_id
+                WHERE pm.product_id = ?
+            ');
+            $stmt->execute([$productId]);
+            $rows = $stmt->fetchAll();
+            $mapped = array_map(function ($r) {
+                return [
+                    'id' => $r['id'],
+                    'material_id' => $r['material_id'],
+                    'quantity_used' => (float)$r['quantity_used'],
+                    'raw_materials' => [
+                        'id' => $r['material_id'],
+                        'name' => $r['m_name'],
+                        'unit' => $r['m_unit'],
+                        'unit_size' => (float)($r['m_unit_size'] ?? 1),
+                        'last_cost' => (float)$r['m_last_cost'],
+                    ],
+                ];
+            }, $rows);
+            jsonResponse($mapped);
+        }
+        if ($method === 'POST') {
+            $b = getJsonBody();
+            $pmid = uuidV4();
+            $ins = $pdo->prepare('INSERT INTO product_materials (id, product_id, material_id, quantity_used) VALUES (?, ?, ?, ?)');
+            $ins->execute([
+                $pmid,
+                $b['product_id'] ?? '',
+                $b['material_id'] ?? '',
+                (float)($b['quantity_used'] ?? 1),
+            ]);
+            jsonResponse(['id' => $pmid], 201);
+        }
+        if ($method === 'DELETE' && $id) {
+            $pdo->prepare('DELETE FROM product_materials WHERE id = ?')->execute([$id]);
+            jsonResponse(['ok' => true]);
+        }
+    }
+
+    // UPLOAD IMAGE
+    if ($resource === 'upload' && $method === 'POST') {
+        requireAdmin();
+        if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            jsonResponse(['error' => 'Nenhum arquivo válido enviado.'], 400);
+        }
+        $uploadDir = dirname(__DIR__) . '/uploads';
+        if (!is_dir($uploadDir)) {
+            mkdir($uploadDir, 0755, true);
+        }
+        $ext = strtolower(pathinfo($_FILES['file']['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+            $ext = 'webp';
+        }
+        $filename = uniqid('img_', true) . '.' . $ext;
+        $target = $uploadDir . '/' . $filename;
+        if (!move_uploaded_file($_FILES['file']['tmp_name'], $target)) {
+            jsonResponse(['error' => 'Falha ao salvar imagem no servidor.'], 500);
+        }
+        jsonResponse(['url' => '/uploads/' . $filename]);
+    }
+
+    jsonResponse(['error' => 'Rota não encontrada'], 404);
+} catch (Throwable $e) {
+    jsonResponse(['error' => $e->getMessage()], 500);
+}
