@@ -1,6 +1,7 @@
 
 import * as React from 'react';
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
 import { getImageUrl } from '../lib/imageHelper';
@@ -30,8 +31,24 @@ export const HeroCarousel: React.FC = () => {
 
     if (!slides || slides.length === 0) {
         return (
-            <div className="h-[400px] w-full flex items-center justify-center bg-wood-100 rounded-xl mb-12 animate-pulse">
-                <p className="text-wood-500 font-medium">Carregando destaques...</p>
+            <div className="relative h-[340px] md:h-[420px] w-full flex flex-col items-center justify-center text-center bg-gradient-to-br from-wood-900 via-wood-800 to-wood-900 rounded-xl mb-12 px-6 shadow-2xl overflow-hidden">
+                <div className="max-w-2xl">
+                    <span className="inline-block text-xs font-bold uppercase tracking-widest text-gold-400 mb-3">
+                        Arte Sacra &amp; Decoração Artesanal
+                    </span>
+                    <h1 className="text-3xl md:text-5xl font-bold text-white font-serif mb-4 leading-tight">
+                        Ateliê Leandra Ribeiro
+                    </h1>
+                    <p className="text-sm md:text-lg text-wood-100 mb-8">
+                        Peças exclusivas feitas à mão com carinho, devoção e acabamento artesanal para o seu lar.
+                    </p>
+                    <Link
+                        to="/produtos"
+                        className="inline-block bg-gold-500 hover:bg-gold-600 text-wood-900 px-8 py-3 rounded-full font-bold text-sm md:text-base transition-transform duration-150 active:scale-95 shadow-xl border border-gold-400"
+                    >
+                        Ver Produtos
+                    </Link>
+                </div>
             </div>
         );
     }
