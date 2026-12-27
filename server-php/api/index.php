@@ -192,14 +192,54 @@ try {
         jsonResponse(['ok' => true, 'service' => 'Atelie Leandra API']);
     }
 
-    // ONE-TIME CLEAR SEED PRODUCTS
-    if ($resource === 'clear-seed' && $method === 'GET') {
-        $expected = hash_hmac('sha256', 'clear-seed', JWT_SECRET);
+    // ONE-TIME IMPORT FROM SUPABASE SNAPSHOT
+    if ($resource === 'import-supabase' && $method === 'GET') {
+        $expected = hash_hmac('sha256', 'import-supabase', JWT_SECRET);
         if (!hash_equals($expected, $_GET['token'] ?? '')) {
             jsonResponse(['error' => 'Unauthorized'], 403);
         }
+        $file = __DIR__ . '/import_supabase.json';
+        if (!file_exists($file)) {
+            jsonResponse(['error' => 'Import file not found'], 404);
+        }
+        $payload = json_decode(file_get_contents($file), true) ?: [];
+        $products = $payload['products'] ?? [];
+        $slides = $payload['slides'] ?? [];
+
         $pdo->exec('DELETE FROM products');
-        jsonResponse(['ok' => true, 'cleared' => true]);
+        $pdo->exec('DELETE FROM carousel_slides');
+
+        $pStmt = $pdo->prepare('INSERT INTO products (id, name, price, category, is_highlight, image_url, images, description, stock, code, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        foreach ($products as $p) {
+            $pStmt->execute([
+                $p['id'] ?? uuidV4(),
+                $p['name'] ?? '',
+                (float)($p['price'] ?? 0),
+                $p['category'] ?: 'Linha Baby',
+                !empty($p['is_highlight']) ? 1 : 0,
+                $p['image_url'] ?? '',
+                json_encode($p['images'] ?? []),
+                $p['description'] ?? '',
+                isset($p['stock']) ? (int)$p['stock'] : 0,
+                isset($p['code']) ? (int)$p['code'] : null,
+                json_encode($p['details'] ?? new stdClass()),
+                isset($p['created_at']) ? date('Y-m-d H:i:s', strtotime($p['created_at'])) : date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        $sStmt = $pdo->prepare('INSERT INTO carousel_slides (title, subtitle, image, button_text, link, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+        foreach ($slides as $s) {
+            $sStmt->execute([
+                $s['title'] ?? '',
+                $s['subtitle'] ?? '',
+                $s['image'] ?? '',
+                $s['button_text'] ?? 'Ver Mais',
+                $s['link'] ?? '',
+                isset($s['created_at']) ? date('Y-m-d H:i:s', strtotime($s['created_at'])) : date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        jsonResponse(['ok' => true, 'products' => count($products), 'slides' => count($slides)]);
     }
 
     // AUTH
