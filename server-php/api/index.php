@@ -157,6 +157,39 @@ function ensureSchema(PDO $pdo): void {
             is_done TINYINT(1) NOT NULL DEFAULT 0,
             created_at DATETIME NOT NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS oauth_clients (
+            client_id VARCHAR(100) PRIMARY KEY,
+            client_name VARCHAR(255) NOT NULL,
+            redirect_uris JSON NOT NULL,
+            client_secret_hash VARCHAR(255) DEFAULT NULL,
+            token_endpoint_auth_method VARCHAR(50) DEFAULT 'none',
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS oauth_codes (
+            code VARCHAR(128) PRIMARY KEY,
+            client_id VARCHAR(100) NOT NULL,
+            user_email VARCHAR(255) NOT NULL,
+            redirect_uri TEXT NOT NULL,
+            code_challenge VARCHAR(255) DEFAULT '',
+            code_challenge_method VARCHAR(20) DEFAULT 'S256',
+            scope VARCHAR(255) DEFAULT 'mcp:tools',
+            resource VARCHAR(255) DEFAULT '',
+            expires_at DATETIME NOT NULL,
+            used TINYINT(1) NOT NULL DEFAULT 0
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS oauth_tokens (
+            token_hash VARCHAR(128) PRIMARY KEY,
+            refresh_token_hash VARCHAR(128) DEFAULT NULL,
+            client_id VARCHAR(100) NOT NULL,
+            user_email VARCHAR(255) NOT NULL,
+            scope VARCHAR(255) DEFAULT 'mcp:tools',
+            resource VARCHAR(255) DEFAULT '',
+            expires_at DATETIME NOT NULL,
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     ");
 
     // Safe migrations for existing purchases table
@@ -959,20 +992,428 @@ try {
         jsonResponse(['url' => '/uploads/' . $filename]);
     }
 
+    // OAUTH 2.1 DISCOVERY METADATA (RFC 9728 & RFC 8414)
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = $_SERVER['HTTP_HOST'] ?? 'atelie.painelshop.top';
+    $baseUrl = "$scheme://$host";
+    $mcpResourceUrl = "$baseUrl/api/mcp";
+
+    if ($resource === '.well-known' && $method === 'GET') {
+        $wkPath = implode('/', array_slice($parts, 1));
+        if ($wkPath === 'oauth-protected-resource' || $wkPath === 'oauth-protected-resource/api/mcp') {
+            jsonResponse([
+                'resource' => $mcpResourceUrl,
+                'authorization_servers' => [$baseUrl],
+                'scopes_supported' => ['mcp:tools'],
+                'bearer_methods_supported' => ['header'],
+            ]);
+        }
+        if ($wkPath === 'oauth-authorization-server' || $wkPath === 'openid-configuration') {
+            jsonResponse([
+                'issuer' => $baseUrl,
+                'authorization_endpoint' => "$baseUrl/api/oauth/authorize",
+                'token_endpoint' => "$baseUrl/api/oauth/token",
+                'registration_endpoint' => "$baseUrl/api/oauth/register",
+                'scopes_supported' => ['mcp:tools'],
+                'response_types_supported' => ['code'],
+                'response_modes_supported' => ['query'],
+                'grant_types_supported' => ['authorization_code', 'refresh_token'],
+                'token_endpoint_auth_methods_supported' => ['none', 'client_secret_post', 'client_secret_basic'],
+                'code_challenge_methods_supported' => ['S256'],
+            ]);
+        }
+        jsonResponse(['error' => 'Metadata not found'], 404);
+    }
+
+    // OAUTH 2.1 ENDPOINTS (REGISTER / AUTHORIZE / TOKEN)
+    if ($resource === 'oauth') {
+        $oauthAction = $parts[1] ?? '';
+
+        // RFC 7591 Dynamic Client Registration
+        if ($oauthAction === 'register' && $method === 'POST') {
+            $b = getJsonBody();
+            $redirectUris = $b['redirect_uris'] ?? [];
+            if (!is_array($redirectUris) || empty($redirectUris)) {
+                jsonResponse(['error' => 'invalid_redirect_uri', 'error_description' => 'redirect_uris is required'], 400);
+            }
+            $clientName = trim($b['client_name'] ?? 'MCP Remote Client');
+            $authMethod = $b['token_endpoint_auth_method'] ?? 'none';
+            $clientId = 'mcp_cli_' . bin2hex(random_bytes(12));
+            $clientSecret = null;
+            $secretHash = null;
+            if ($authMethod !== 'none') {
+                $clientSecret = 'mcp_sec_' . bin2hex(random_bytes(24));
+                $secretHash = password_hash($clientSecret, PASSWORD_DEFAULT);
+            }
+
+            $ins = $pdo->prepare('INSERT INTO oauth_clients (client_id, client_name, redirect_uris, client_secret_hash, token_endpoint_auth_method, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+            $ins->execute([
+                $clientId,
+                $clientName,
+                json_encode(array_values($redirectUris)),
+                $secretHash,
+                $authMethod,
+                date('Y-m-d H:i:s'),
+            ]);
+
+            $resp = [
+                'client_id' => $clientId,
+                'client_name' => $clientName,
+                'redirect_uris' => array_values($redirectUris),
+                'grant_types' => ['authorization_code', 'refresh_token'],
+                'response_types' => ['code'],
+                'token_endpoint_auth_method' => $authMethod,
+            ];
+            if ($clientSecret !== null) {
+                $resp['client_secret'] = $clientSecret;
+                $resp['client_secret_expires_at'] = 0;
+            }
+            jsonResponse($resp, 201);
+        }
+
+        // Authorization Endpoint (GET Consent Page / POST Authorize)
+        if ($oauthAction === 'authorize') {
+            $req = $method === 'POST' ? array_merge($_GET, $_POST, getJsonBody()) : $_GET;
+            $clientId = trim($req['client_id'] ?? '');
+            $redirectUri = trim($req['redirect_uri'] ?? '');
+            $responseType = trim($req['response_type'] ?? 'code');
+            $state = (string)($req['state'] ?? '');
+            $codeChallenge = trim($req['code_challenge'] ?? '');
+            $codeChallengeMethod = trim($req['code_challenge_method'] ?? 'S256');
+            $scope = trim($req['scope'] ?? 'mcp:tools');
+            $resourceParam = trim($req['resource'] ?? $mcpResourceUrl);
+
+            if ($responseType !== 'code' || !$clientId || !$redirectUri) {
+                jsonResponse(['error' => 'invalid_request', 'error_description' => 'Missing required OAuth parameters'], 400);
+            }
+
+            $cStmt = $pdo->prepare('SELECT * FROM oauth_clients WHERE client_id = ?');
+            $cStmt->execute([$clientId]);
+            $clientRow = $cStmt->fetch();
+            $clientName = 'Aplicativo Externo';
+            if ($clientRow) {
+                $clientName = $clientRow['client_name'];
+                $allowedUris = json_decode($clientRow['redirect_uris'], true) ?: [];
+                if (!in_array($redirectUri, $allowedUris, true)) {
+                    jsonResponse(['error' => 'invalid_request', 'error_description' => 'redirect_uri mismatch'], 400);
+                }
+            }
+
+            if ($method === 'POST') {
+                $email = '';
+                $idToken = trim($req['idToken'] ?? '');
+                $loginEmail = strtolower(trim($req['email'] ?? ''));
+                $loginPass = (string)($req['password'] ?? '');
+
+                if ($idToken !== '') {
+                    $apiKey = defined('FIREBASE_API_KEY') ? FIREBASE_API_KEY : '';
+                    $ch = curl_init('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' . urlencode($apiKey));
+                    curl_setopt_array($ch, [
+                        CURLOPT_POST => true,
+                        CURLOPT_RETURNTRANSFER => true,
+                        CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                        CURLOPT_POSTFIELDS => json_encode(['idToken' => $idToken]),
+                        CURLOPT_TIMEOUT => 10,
+                    ]);
+                    $fbResp = curl_exec($ch);
+                    $fbCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    $fbData = json_decode($fbResp ?: '{}', true);
+                    $fbUser = $fbData['users'][0] ?? null;
+                    if ($fbCode === 200 && $fbUser && !empty($fbUser['email'])) {
+                        $email = strtolower(trim($fbUser['email']));
+                    }
+                } elseif ($loginEmail !== '' && $loginPass !== '') {
+                    $uStmt = $pdo->prepare('SELECT * FROM users WHERE email = ?');
+                    $uStmt->execute([$loginEmail]);
+                    $uRow = $uStmt->fetch();
+                    if ($uRow && password_verify($loginPass, $uRow['password_hash'])) {
+                        $email = strtolower(trim($uRow['email']));
+                    }
+                }
+
+                if (!$email || !isAdminEmail($email)) {
+                    jsonResponse(['error' => 'Acesso negado. Use uma conta administradora do Ateliê.'], 403);
+                }
+
+                if (!$clientRow) {
+                    $pdo->prepare('INSERT INTO oauth_clients (client_id, client_name, redirect_uris, token_endpoint_auth_method, created_at) VALUES (?, ?, ?, ?, ?)')
+                        ->execute([$clientId, $clientName, json_encode([$redirectUri]), 'none', date('Y-m-d H:i:s')]);
+                }
+
+                $authCode = bin2hex(random_bytes(24));
+                $expiresAt = date('Y-m-d H:i:s', time() + 300);
+                $pdo->prepare('INSERT INTO oauth_codes (code, client_id, user_email, redirect_uri, code_challenge, code_challenge_method, scope, resource, expires_at, used) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)')
+                    ->execute([$authCode, $clientId, $email, $redirectUri, $codeChallenge, $codeChallengeMethod, $scope, $resourceParam, $expiresAt]);
+
+                $sep = strpos($redirectUri, '?') === false ? '?' : '&';
+                $targetUrl = $redirectUri . $sep . http_build_query([
+                    'code' => $authCode,
+                    'state' => $state,
+                ]);
+                jsonResponse(['redirect_to' => $targetUrl]);
+            }
+
+            // Render official HTML consent screen
+            header('Content-Type: text/html; charset=utf-8');
+            $fbApiKey = defined('FIREBASE_API_KEY') ? FIREBASE_API_KEY : '';
+            $safeClient = htmlspecialchars($clientName, ENT_QUOTES, 'UTF-8');
+            $safeRedirect = htmlspecialchars($redirectUri, ENT_QUOTES, 'UTF-8');
+            $safeScope = htmlspecialchars($scope, ENT_QUOTES, 'UTF-8');
+            $jsParams = json_encode([
+                'client_id' => $clientId,
+                'redirect_uri' => $redirectUri,
+                'response_type' => $responseType,
+                'state' => $state,
+                'code_challenge' => $codeChallenge,
+                'code_challenge_method' => $codeChallengeMethod,
+                'scope' => $scope,
+                'resource' => $resourceParam,
+            ]);
+            echo <<<HTML
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Autorizar Conexão MCP - Ateliê Leandra Ribeiro</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f8f5f0; color: #2c1e16; margin: 0; padding: 20px; display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+    .card { background: #fff; border: 1px solid #e5dccf; border-radius: 16px; max-width: 420px; width: 100%; padding: 28px; box-shadow: 0 12px 32px rgba(44,30,22,.08); }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    p { font-size: 14px; color: #5c493e; line-height: 1.5; }
+    .badge { display: inline-block; background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px; }
+    .btn { width: 100%; padding: 12px 16px; border: 0; border-radius: 10px; font-weight: 700; font-size: 14px; cursor: pointer; margin-top: 10px; }
+    .btn-google { background: #fff; color: #2c1e16; border: 1px solid #d6cbbd; }
+    .btn-primary { background: #4a3525; color: #facc15; }
+    input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #d6cbbd; border-radius: 8px; margin-top: 8px; font-size: 14px; }
+    .err { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 10px; border-radius: 8px; font-size: 13px; margin-top: 12px; display: none; }
+    .divider { text-align: center; font-size: 12px; color: #8c7a6b; margin: 16px 0 8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">Ateliê Leandra Ribeiro • MCP</span>
+    <h1>Autorizar acesso para {$safeClient}</h1>
+    <p>O aplicativo <strong>{$safeClient}</strong> solicita permissão (<code>{$safeScope}</code>) para gerenciar Fluxo de Caixa, Pedidos, Lembretes e Produtos.</p>
+    <p style="font-size:12px;color:#8c7a6b;">Retorno: {$safeRedirect}</p>
+
+    <button id="googleBtn" class="btn btn-google" type="button">Entrar com Google e Autorizar</button>
+
+    <div class="divider">ou entre com e-mail e senha de administradora</div>
+    <form id="loginForm">
+      <input type="email" id="email" placeholder="E-mail de administradora" required />
+      <input type="password" id="password" placeholder="Senha" required />
+      <button class="btn btn-primary" type="submit">Autorizar Conexão</button>
+    </form>
+    <div id="errBox" class="err"></div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import { getAuth, GoogleAuthProvider, signInWithPopup } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+
+    const oauthParams = {$jsParams};
+    const errBox = document.getElementById('errBox');
+    const showError = (msg) => { errBox.textContent = msg; errBox.style.display = 'block'; };
+
+    const app = initializeApp({
+      apiKey: "{$fbApiKey}",
+      authDomain: "atelie-leandra-ribeiro.firebaseapp.com",
+      projectId: "atelie-leandra-ribeiro"
+    });
+    const auth = getAuth(app);
+
+    async function submitAuthorize(extra) {
+      errBox.style.display = 'none';
+      const res = await fetch('/api/oauth/authorize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...oauthParams, ...extra })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Falha ao autorizar.');
+      if (data.redirect_to) window.location.href = data.redirect_to;
+    }
+
+    document.getElementById('googleBtn').addEventListener('click', async () => {
+      try {
+        const result = await signInWithPopup(auth, new GoogleAuthProvider());
+        const idToken = await result.user.getIdToken();
+        await submitAuthorize({ idToken });
+      } catch (e) {
+        showError(e.message || 'Erro ao autenticar com Google.');
+      }
+    });
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await submitAuthorize({
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value
+        });
+      } catch (err) {
+        showError(err.message || 'E-mail ou senha inválidos.');
+      }
+    });
+  </script>
+</body>
+</html>
+HTML;
+            exit;
+        }
+
+        // Token Endpoint (authorization_code + PKCE S256 & refresh_token)
+        if ($oauthAction === 'token' && $method === 'POST') {
+            $rawBody = file_get_contents('php://input') ?: '';
+            $body = $_POST;
+            if (empty($body)) {
+                $json = json_decode($rawBody, true);
+                if (is_array($json)) {
+                    $body = $json;
+                } else {
+                    parse_str($rawBody, $body);
+                }
+            }
+
+            $authHdr = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+            if (preg_match('/Basic\s+(.+)/i', $authHdr, $bm)) {
+                $decodedBasic = base64_decode($bm[1]);
+                if ($decodedBasic && strpos($decodedBasic, ':') !== false) {
+                    [$bId, $bSec] = explode(':', $decodedBasic, 2);
+                    if (empty($body['client_id'])) $body['client_id'] = urldecode($bId);
+                    if (empty($body['client_secret'])) $body['client_secret'] = urldecode($bSec);
+                }
+            }
+
+            $grantType = trim($body['grant_type'] ?? '');
+            $clientId = trim($body['client_id'] ?? '');
+            $clientSecret = (string)($body['client_secret'] ?? '');
+
+            if ($clientId) {
+                $cStmt = $pdo->prepare('SELECT * FROM oauth_clients WHERE client_id = ?');
+                $cStmt->execute([$clientId]);
+                $clientRow = $cStmt->fetch();
+                if ($clientRow && !empty($clientRow['client_secret_hash'])) {
+                    if (!$clientSecret || !password_verify($clientSecret, $clientRow['client_secret_hash'])) {
+                        jsonResponse(['error' => 'invalid_client', 'error_description' => 'Invalid client credentials'], 401);
+                    }
+                }
+            }
+
+            if ($grantType === 'authorization_code') {
+                $code = trim($body['code'] ?? '');
+                $redirectUri = trim($body['redirect_uri'] ?? '');
+                $codeVerifier = trim($body['code_verifier'] ?? '');
+
+                $stmt = $pdo->prepare('SELECT * FROM oauth_codes WHERE code = ?');
+                $stmt->execute([$code]);
+                $row = $stmt->fetch();
+
+                if (!$row || (int)$row['used'] === 1 || strtotime($row['expires_at']) < time()) {
+                    jsonResponse(['error' => 'invalid_grant', 'error_description' => 'Authorization code invalid or expired'], 400);
+                }
+                if ($clientId && $row['client_id'] !== $clientId) {
+                    jsonResponse(['error' => 'invalid_grant', 'error_description' => 'client_id mismatch'], 400);
+                }
+                if ($redirectUri && $row['redirect_uri'] !== $redirectUri) {
+                    jsonResponse(['error' => 'invalid_grant', 'error_description' => 'redirect_uri mismatch'], 400);
+                }
+                if (!empty($row['code_challenge'])) {
+                    if (!$codeVerifier) {
+                        jsonResponse(['error' => 'invalid_grant', 'error_description' => 'code_verifier is required'], 400);
+                    }
+                    $computed = base64UrlEncode(hash('sha256', $codeVerifier, true));
+                    if (!hash_equals($row['code_challenge'], $computed)) {
+                        jsonResponse(['error' => 'invalid_grant', 'error_description' => 'PKCE verification failed'], 400);
+                    }
+                }
+
+                $pdo->prepare('UPDATE oauth_codes SET used = 1 WHERE code = ?')->execute([$code]);
+
+                $accessToken = 'mcp_at_' . bin2hex(random_bytes(32));
+                $refreshToken = 'mcp_rt_' . bin2hex(random_bytes(32));
+                $ttl = 60 * 60 * 24 * 30;
+                $expDate = date('Y-m-d H:i:s', time() + $ttl);
+
+                $pdo->prepare('INSERT INTO oauth_tokens (token_hash, refresh_token_hash, client_id, user_email, scope, resource, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([
+                        hash('sha256', $accessToken),
+                        hash('sha256', $refreshToken),
+                        $row['client_id'],
+                        $row['user_email'],
+                        $row['scope'],
+                        $row['resource'] ?: $mcpResourceUrl,
+                        $expDate,
+                        date('Y-m-d H:i:s'),
+                    ]);
+
+                jsonResponse([
+                    'access_token' => $accessToken,
+                    'token_type' => 'Bearer',
+                    'expires_in' => $ttl,
+                    'refresh_token' => $refreshToken,
+                    'scope' => $row['scope'] ?: 'mcp:tools',
+                ]);
+            }
+
+            if ($grantType === 'refresh_token') {
+                $rt = trim($body['refresh_token'] ?? '');
+                $rHash = hash('sha256', $rt);
+                $stmt = $pdo->prepare('SELECT * FROM oauth_tokens WHERE refresh_token_hash = ?');
+                $stmt->execute([$rHash]);
+                $old = $stmt->fetch();
+                if (!$old) {
+                    jsonResponse(['error' => 'invalid_grant', 'error_description' => 'Invalid refresh_token'], 400);
+                }
+
+                $accessToken = 'mcp_at_' . bin2hex(random_bytes(32));
+                $newRefresh = 'mcp_rt_' . bin2hex(random_bytes(32));
+                $ttl = 60 * 60 * 24 * 30;
+                $expDate = date('Y-m-d H:i:s', time() + $ttl);
+
+                $pdo->prepare('DELETE FROM oauth_tokens WHERE token_hash = ?')->execute([$old['token_hash']]);
+                $pdo->prepare('INSERT INTO oauth_tokens (token_hash, refresh_token_hash, client_id, user_email, scope, resource, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([
+                        hash('sha256', $accessToken),
+                        hash('sha256', $newRefresh),
+                        $old['client_id'],
+                        $old['user_email'],
+                        $old['scope'],
+                        $old['resource'],
+                        $expDate,
+                        date('Y-m-d H:i:s'),
+                    ]);
+
+                jsonResponse([
+                    'access_token' => $accessToken,
+                    'token_type' => 'Bearer',
+                    'expires_in' => $ttl,
+                    'refresh_token' => $newRefresh,
+                    'scope' => $old['scope'] ?: 'mcp:tools',
+                ]);
+            }
+
+            jsonResponse(['error' => 'unsupported_grant_type'], 400);
+        }
+
+        jsonResponse(['error' => 'OAuth route not found'], 404);
+    }
+
     // MCP INFO (ADMIN ONLY - FOR ZAPIER / AGENT CONNECTION)
     if ($resource === 'mcp-info' && $method === 'GET') {
         requireAdmin();
         $mcpKey = defined('MCP_API_KEY') ? MCP_API_KEY : hash_hmac('sha256', 'zapier-mcp-key-v1', JWT_SECRET);
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $host = $_SERVER['HTTP_HOST'] ?? 'atelie.painelshop.top';
         jsonResponse([
-            'url' => "$scheme://$host/api/mcp",
+            'url' => $mcpResourceUrl,
             'token' => $mcpKey,
             'auth_header' => "Authorization: Bearer $mcpKey",
+            'oauth_discovery' => "$baseUrl/.well-known/oauth-protected-resource",
         ]);
     }
 
-    // MCP STREAMABLE HTTP SERVER (JSON-RPC 2.0 FOR ZAPIER & AI AGENTS)
+    // MCP STREAMABLE HTTP SERVER (JSON-RPC 2.0 FOR ZAPIER, ZAPIA & AI AGENTS)
     if ($resource === 'mcp') {
         header('Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key, Mcp-Session-Id');
         $expectedKey = defined('MCP_API_KEY') ? MCP_API_KEY : hash_hmac('sha256', 'zapier-mcp-key-v1', JWT_SECRET);
@@ -986,7 +1427,21 @@ try {
             $providedKey = trim($_GET['key']);
         }
 
-        if (!$providedKey || !hash_equals($expectedKey, $providedKey)) {
+        $isAuthorized = false;
+        if ($providedKey !== '') {
+            if (hash_equals($expectedKey, $providedKey)) {
+                $isAuthorized = true;
+            } else {
+                $tStmt = $pdo->prepare('SELECT * FROM oauth_tokens WHERE token_hash = ? AND expires_at > ?');
+                $tStmt->execute([hash('sha256', $providedKey), date('Y-m-d H:i:s')]);
+                if ($tStmt->fetch()) {
+                    $isAuthorized = true;
+                }
+            }
+        }
+
+        if (!$isAuthorized) {
+            header('WWW-Authenticate: Bearer resource_metadata="' . $baseUrl . '/.well-known/oauth-protected-resource", scope="mcp:tools"');
             jsonResponse([
                 'jsonrpc' => '2.0',
                 'id' => null,
