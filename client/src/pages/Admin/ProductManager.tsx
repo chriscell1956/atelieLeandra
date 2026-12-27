@@ -19,6 +19,10 @@ interface Product {
     details?: {
         dimensions?: string;
         productionTime?: string;
+        weightKg?: number;
+        heightCm?: number;
+        widthCm?: number;
+        lengthCm?: number;
     };
 }
 
@@ -65,6 +69,14 @@ export const ProductManager: React.FC = () => {
             const description = (form.elements.namedItem('description') as HTMLTextAreaElement)?.value || '';
             const dimensions = (form.elements.namedItem('dimensions') as HTMLInputElement)?.value || '';
             const productionTime = (form.elements.namedItem('productionTime') as HTMLInputElement)?.value || '';
+            const parseNum = (nameAttr: string) => {
+                const raw = (form.elements.namedItem(nameAttr) as HTMLInputElement)?.value;
+                return raw ? parseFloat(raw.replace(',', '.')) : undefined;
+            };
+            const weightKg = parseNum('weightKg');
+            const heightCm = parseNum('heightCm');
+            const widthCm = parseNum('widthCm');
+            const lengthCm = parseNum('lengthCm');
             const stockValue = (form.elements.namedItem('stock') as HTMLInputElement)?.value;
             const stock = stockValue ? parseInt(stockValue) : 0;
             const codeValue = (form.elements.namedItem('code') as HTMLInputElement)?.value;
@@ -126,7 +138,11 @@ export const ProductManager: React.FC = () => {
                 code, // Save the code
                 details: {
                     dimensions,
-                    productionTime
+                    productionTime,
+                    ...(weightKg !== undefined ? { weightKg } : {}),
+                    ...(heightCm !== undefined ? { heightCm } : {}),
+                    ...(widthCm !== undefined ? { widthCm } : {}),
+                    ...(lengthCm !== undefined ? { lengthCm } : {}),
                 }
             };
 
@@ -358,6 +374,28 @@ export const ProductManager: React.FC = () => {
                                     <div>
                                         <label className="block text-sm font-bold text-wood-800 mb-1">Tempo de Produção</label>
                                         <input type="text" name="productionTime" defaultValue={editingProduct?.details?.productionTime} className="w-full border border-wood-300 rounded-lg p-3 focus:ring-2 focus:ring-wood-500" placeholder="Ex: 5 dias" />
+                                    </div>
+
+                                    <div className="md:col-span-2 bg-white p-4 rounded-lg border border-wood-200">
+                                        <p className="text-sm font-bold text-wood-800 mb-3">Medidas e Peso para Frete</p>
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                            <div>
+                                                <label className="block text-xs font-semibold text-wood-700 mb-1">Peso (kg)</label>
+                                                <input type="number" name="weightKg" step="0.01" min="0" defaultValue={editingProduct?.details?.weightKg} className="w-full border border-wood-300 rounded-lg p-2.5 text-sm" placeholder="Ex: 0.5" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-wood-700 mb-1">Altura (cm)</label>
+                                                <input type="number" name="heightCm" step="0.1" min="0" defaultValue={editingProduct?.details?.heightCm} className="w-full border border-wood-300 rounded-lg p-2.5 text-sm" placeholder="Ex: 15" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-wood-700 mb-1">Largura (cm)</label>
+                                                <input type="number" name="widthCm" step="0.1" min="0" defaultValue={editingProduct?.details?.widthCm} className="w-full border border-wood-300 rounded-lg p-2.5 text-sm" placeholder="Ex: 20" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-semibold text-wood-700 mb-1">Comprimento (cm)</label>
+                                                <input type="number" name="lengthCm" step="0.1" min="0" defaultValue={editingProduct?.details?.lengthCm} className="w-full border border-wood-300 rounded-lg p-2.5 text-sm" placeholder="Ex: 25" />
+                                            </div>
+                                        </div>
                                     </div>
 
                                     <div className="md:col-span-2 bg-white p-4 rounded-lg border border-wood-200">

@@ -75,21 +75,21 @@ export const Dashboard: React.FC = () => {
                         <span>Custos e Receitas</span>
                     </Link>
                     <button
-                        onClick={() => setActiveTab('carousel')}
+                        onClick={() => { setActiveTab('carousel'); setIsSidebarOpen(false); }}
                         className={`flex items-center space-x-3 w-full p-3 rounded transition-colors ${activeTab === 'carousel' ? 'bg-wood-700 text-gold-400' : 'hover:bg-wood-700/50'}`}
                     >
                         <ImageIcon size={20} />
                         <span>Destaques (Carrossel)</span>
                     </button>
                     <button
-                        onClick={() => setActiveTab('clients')}
+                        onClick={() => { setActiveTab('clients'); setIsSidebarOpen(false); }}
                         className={`flex items-center space-x-3 w-full p-3 rounded transition-colors ${activeTab === 'clients' ? 'bg-wood-700 text-gold-400' : 'hover:bg-wood-700/50'}`}
                     >
                         <Users size={20} />
                         <span>Clientes</span>
                     </button>
                     <button
-                        onClick={() => setActiveTab('analytics')}
+                        onClick={() => { setActiveTab('analytics'); setIsSidebarOpen(false); }}
                         className={`flex items-center space-x-3 w-full p-3 rounded transition-colors ${activeTab === 'analytics' ? 'bg-wood-700 text-gold-400' : 'hover:bg-wood-700/50'}`}
                     >
                         <BarChart2 size={20} />
@@ -117,7 +117,7 @@ export const Dashboard: React.FC = () => {
                 <header className="flex justify-between items-center mb-8">
                     <div>
                         <h1 className="text-3xl font-bold text-wood-900">
-                            {activeTab === 'overview' ? 'Visão Geral' : activeTab === 'clients' ? 'Gerenciar Clientes' : 'Gerenciar Destaques'}
+                            {activeTab === 'overview' ? 'Visão Geral' : activeTab === 'clients' ? 'Gerenciar Clientes' : activeTab === 'analytics' ? 'Relatórios e Visitas' : 'Gerenciar Destaques'}
                         </h1>
                         <p className="text-wood-600">Bem-vinda, {user?.name}!</p>
                     </div>

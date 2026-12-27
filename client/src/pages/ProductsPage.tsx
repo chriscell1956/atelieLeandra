@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Search } from 'lucide-react';
 import { ProductCard } from '../components/ProductCard';
 import { ProductDetailsModal } from '../components/ProductDetailsModal';
 import { useCart } from '../context/CartContext';
@@ -11,6 +12,8 @@ export const ProductsPage: React.FC = () => {
     const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [categoryFilter, setCategoryFilter] = useState('Todos');
+    const [searchTerm, setSearchTerm] = useState('');
+    const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'in_stock' | 'on_order'>('all');
     const [searchParams, setSearchParams] = useSearchParams();
     const { addToCart } = useCart();
 
@@ -19,12 +22,28 @@ export const ProductsPage: React.FC = () => {
     }, []);
 
     useEffect(() => {
-        if (categoryFilter === 'Todos') {
-            setFilteredProducts(products);
-        } else {
-            setFilteredProducts(products.filter(p => p.category === categoryFilter));
+        let result = products;
+
+        if (categoryFilter !== 'Todos') {
+            result = result.filter(p => p.category === categoryFilter);
         }
-    }, [categoryFilter, products]);
+
+        if (availabilityFilter === 'in_stock') {
+            result = result.filter(p => (p.stock ?? 0) > 0);
+        } else if (availabilityFilter === 'on_order') {
+            result = result.filter(p => (p.stock ?? 0) <= 0);
+        }
+
+        const q = searchTerm.trim().toLowerCase().replace(/^#/, '');
+        if (q) {
+            result = result.filter(p =>
+                p.name?.toLowerCase().includes(q) ||
+                String(p.code || '').includes(q)
+            );
+        }
+
+        setFilteredProducts(result);
+    }, [categoryFilter, availabilityFilter, searchTerm, products]);
 
     const fetchProducts = async () => {
         setIsLoading(true);
@@ -80,13 +99,36 @@ export const ProductsPage: React.FC = () => {
         <div className="px-4 py-8 max-w-7xl mx-auto">
             <h1 className="text-4xl font-bold text-wood-800 mb-8 border-l-8 border-gold-500 pl-6 font-serif">Nossos Produtos</h1>
 
+            {/* Search + Availability */}
+            <div className="flex flex-col sm:flex-row gap-3 mb-6">
+                <div className="relative flex-1">
+                    <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-wood-400" />
+                    <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder="Buscar por nome ou código (#101)..."
+                        className="w-full pl-10 pr-4 py-2.5 border border-wood-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-wood-500 bg-white"
+                    />
+                </div>
+                <select
+                    value={availabilityFilter}
+                    onChange={(e) => setAvailabilityFilter(e.target.value as 'all' | 'in_stock' | 'on_order')}
+                    className="px-4 py-2.5 border border-wood-200 rounded-lg bg-white text-wood-800 font-medium focus:outline-none focus:ring-2 focus:ring-wood-500"
+                >
+                    <option value="all">Todas disponibilidades</option>
+                    <option value="in_stock">Pronta Entrega</option>
+                    <option value="on_order">Sob Encomenda</option>
+                </select>
+            </div>
+
             {/* Filter Bar */}
-            <div className="flex flex-wrap gap-4 mb-8">
+            <div className="flex gap-2.5 overflow-x-auto pb-2 mb-8 sm:flex-wrap">
                 {categories.map(cat => (
                     <button
                         key={cat}
                         onClick={() => setCategoryFilter(cat)}
-                        className={`px-4 py-2 rounded-full font-bold transition ${categoryFilter === cat
+                        className={`px-4 py-2 rounded-full font-bold whitespace-nowrap transition-colors duration-150 ${categoryFilter === cat
                             ? 'bg-wood-800 text-gold-400 shadow-md'
                             : 'bg-wood-100 text-wood-600 hover:bg-wood-200'
                             }`}

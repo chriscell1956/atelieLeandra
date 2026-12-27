@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { X, Clock, Ruler, MessageCircle, ChevronLeft, ChevronRight, Share2 } from 'lucide-react';
+import { X, Clock, Ruler, MessageCircle, ChevronLeft, ChevronRight, Share2, ShoppingBag } from 'lucide-react';
 import { logVisit } from '../lib/supabase';
 import { getImageUrl } from '../lib/imageHelper';
 
@@ -25,7 +25,7 @@ interface ProductDetailsModalProps {
     onAddToCart: (product: Product) => void;
 }
 
-export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ product, onClose }) => {
+export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ product, onClose, onAddToCart }) => {
     const [isZoomed, setIsZoomed] = React.useState(false);
     const [activeImage, setActiveImage] = React.useState(product.image_url);
 
@@ -252,22 +252,33 @@ export const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ produc
                         </div>
                     </div>
 
-                    <button
-                        onClick={() => {
-                            const isOutOfStock = product.stock !== undefined && product.stock <= 0;
-                            const codePrefix = product.code ? `[Ref: #${product.code}] ` : '';
-                            const message = isOutOfStock
-                                ? `Olá! Vi o produto *${product.name}* ${codePrefix}(R$ ${product.price.toFixed(2)}) que está sob encomenda. Gostaria de saber o prazo de produção.`
-                                : `Olá! Gostaria de saber mais sobre o produto: *${product.name}* ${codePrefix}(R$ ${product.price.toFixed(2)})`;
+                    <div className="flex flex-col sm:flex-row gap-3">
+                        {(product.stock === undefined || product.stock > 0) && (
+                            <button
+                                onClick={() => onAddToCart(product)}
+                                className="sm:w-1/2 py-4 px-4 rounded-lg font-bold text-base transition-colors flex items-center justify-center space-x-2 border-2 border-wood-700 text-wood-800 hover:bg-wood-50 active:scale-95"
+                            >
+                                <ShoppingBag size={20} />
+                                <span>Adicionar ao Carrinho</span>
+                            </button>
+                        )}
+                        <button
+                            onClick={() => {
+                                const isOutOfStock = product.stock !== undefined && product.stock <= 0;
+                                const codePrefix = product.code ? `[Ref: #${product.code}] ` : '';
+                                const message = isOutOfStock
+                                    ? `Olá! Vi o produto *${product.name}* ${codePrefix}(R$ ${product.price.toFixed(2)}) que está sob encomenda. Gostaria de saber o prazo de produção.`
+                                    : `Olá! Gostaria de saber mais sobre o produto: *${product.name}* ${codePrefix}(R$ ${product.price.toFixed(2)})`;
 
-                            const url = `https://wa.me/5518997075761?text=${encodeURIComponent(message)}`;
-                            window.open(url, '_blank');
-                        }}
-                        className="w-full py-4 rounded-lg font-bold text-lg transition flex items-center justify-center space-x-2 shadow-lg bg-green-600 text-white hover:bg-green-700 hover:shadow-xl transform active:scale-95"
-                    >
-                        <MessageCircle />
-                        <span>{product.stock !== undefined && product.stock <= 0 ? 'Encomendar pelo WhatsApp' : 'Comprar no WhatsApp'}</span>
-                    </button>
+                                const url = `https://wa.me/5518997075761?text=${encodeURIComponent(message)}`;
+                                window.open(url, '_blank');
+                            }}
+                            className={`${(product.stock === undefined || product.stock > 0) ? 'sm:w-1/2' : 'w-full'} py-4 px-4 rounded-lg font-bold text-base transition-colors flex items-center justify-center space-x-2 shadow-lg bg-green-600 text-white hover:bg-green-700 active:scale-95`}
+                        >
+                            <MessageCircle size={20} />
+                            <span>{product.stock !== undefined && product.stock <= 0 ? 'Encomendar no WhatsApp' : 'Comprar no WhatsApp'}</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

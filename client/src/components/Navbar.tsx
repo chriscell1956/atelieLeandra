@@ -1,11 +1,14 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import { Menu, X, User, Instagram } from 'lucide-react';
+import { Menu, X, User, Instagram, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 
 export const Navbar: React.FC = () => {
     const [isOpen, setIsOpen] = React.useState(false);
     const { user, logout } = useAuth();
+    const { items } = useCart();
+    const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
 
     return (
         <nav className="bg-wood-800 text-wood-50 shadow-lg sticky top-0 z-50">
@@ -42,13 +45,22 @@ export const Navbar: React.FC = () => {
                                 <Instagram className="h-6 w-6" />
                             </a>
 
+                            <Link to="/carrinho" className="relative p-1 rounded-full hover:bg-wood-700 transition-colors" title="Carrinho e Frete">
+                                <ShoppingBag className="h-6 w-6" />
+                                {totalItems > 0 && (
+                                    <span className="absolute -top-1.5 -right-1.5 bg-gold-500 text-wood-900 text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center">
+                                        {totalItems}
+                                    </span>
+                                )}
+                            </Link>
+
                             {user ? (
                                 <div className="flex items-center space-x-2">
                                     <span className="text-sm text-gold-200">Olá, {user.name}</span>
                                     <button onClick={logout} className="text-xs border border-wood-500 px-2 py-1 rounded hover:bg-wood-700">Sair</button>
                                 </div>
                             ) : (
-                                <Link to="/login" className="p-1 rounded-full hover:bg-wood-700 focus:outline-none transition-colors" title="Login Administrativo">
+                                <Link to="/login" className="p-1 rounded-full hover:bg-wood-700 focus:outline-none transition-colors" title="Entrar / Minha Conta">
                                     <User className="h-6 w-6" />
                                 </Link>
                             )}
@@ -74,6 +86,10 @@ export const Navbar: React.FC = () => {
                         <Link to="/produtos" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium">Produtos</Link>
                         <Link to="/sobre" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium">Sobre</Link>
                         <Link to="/contato" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium">Contato</Link>
+                        <Link to="/carrinho" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium flex items-center justify-between">
+                            <span>Carrinho / Frete</span>
+                            {totalItems > 0 && <span className="bg-gold-500 text-wood-900 text-xs font-bold px-2 py-0.5 rounded-full">{totalItems}</span>}
+                        </Link>
 
                         <div className="border-t border-wood-700 my-2 pt-2">
                             {user ? (
@@ -92,7 +108,7 @@ export const Navbar: React.FC = () => {
                             ) : (
                                 <Link to="/login" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium flex items-center space-x-2">
                                     <User size={20} />
-                                    <span>Entrar (Admin)</span>
+                                    <span>Entrar / Cadastrar</span>
                                 </Link>
                             )}
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 export const Signup: React.FC = () => {
     const [name, setName] = useState('');
@@ -97,7 +97,7 @@ export const Signup: React.FC = () => {
                 </form>
 
                 <div className="mt-6 text-center text-sm text-gray-600">
-                    Já tem uma conta? <a href="/login" className="text-wood-800 font-bold hover:underline">Fazer Login</a>
+                    Já tem uma conta? <Link to="/login" className="text-wood-800 font-bold hover:underline">Fazer Login</Link>
                 </div>
             </div>
         </div>

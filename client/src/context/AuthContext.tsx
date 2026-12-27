@@ -23,7 +23,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [user, setUser] = useState<User | null>(null);
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
 
     const fetchUserProfile = async (sessionUser: any) => {
         let name = sessionUser.user_metadata?.name;
@@ -45,18 +45,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Check for existing session on mount
     React.useEffect(() => {
-        supabase.auth.getSession().then(({ data: { session } }) => {
+        supabase.auth.getSession().then(async ({ data: { session } }) => {
             if (session?.user) {
-                fetchUserProfile(session.user);
+                await fetchUserProfile(session.user);
             }
+            setIsLoading(false);
         });
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
             if (session?.user) {
-                fetchUserProfile(session.user);
+                await fetchUserProfile(session.user);
             } else {
                 setUser(null);
             }
+            setIsLoading(false);
         });
 
         return () => subscription.unsubscribe();

@@ -44,15 +44,15 @@ export const Contact: React.FC = () => {
                             </div>
                         </a>
 
-                        <a href="https://maps.app.goo.gl/kX7X7X7X7X7X7X7" target="_blank" rel="noopener noreferrer" className="flex items-center space-x-4 group hover:bg-wood-50 p-2 rounded-lg transition-all cursor-default pointer-events-none opacity-80">
-                            <div className="bg-blue-100 p-3 rounded-full text-blue-600 group-hover:bg-blue-500 group-hover:text-white transition-colors">
+                        <div className="flex items-center space-x-4 p-2 rounded-lg">
+                            <div className="bg-blue-100 p-3 rounded-full text-blue-600">
                                 <MapPin size={24} />
                             </div>
                             <div>
                                 <h3 className="font-bold text-wood-800 text-sm uppercase tracking-wider">Localização</h3>
                                 <p className="text-wood-600">Atendimento online e envios para todo o Brasil.</p>
                             </div>
-                        </a>
+                        </div>
                     </div>
                 </div>
 

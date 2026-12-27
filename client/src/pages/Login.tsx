@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 export const Login: React.FC = () => {
     const [email, setEmail] = useState('');
@@ -11,9 +11,14 @@ export const Login: React.FC = () => {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        setError('');
         const success = await login(email, password);
         if (success === true) {
-            navigate('/admin');
+            if (email.trim().toLowerCase() === 'leandraribeiro.lr.lr@gmail.com') {
+                navigate('/admin');
+            } else {
+                navigate('/');
+            }
         } else {
             setError(typeof success === 'string' ? success : 'Credenciais inválidas');
         }
@@ -22,7 +27,8 @@ export const Login: React.FC = () => {
     return (
         <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-wood-800 to-wood-600 p-4">
             <div className="bg-wood-50 p-6 md:p-8 rounded-lg shadow-2xl w-full max-w-md border-2 border-wood-400">
-                <h2 className="text-3xl font-bold text-wood-800 text-center mb-8">Painel Admin</h2>
+                <h2 className="text-3xl font-bold text-wood-800 text-center mb-2 font-serif">Entrar na Conta</h2>
+                <p className="text-sm text-wood-600 text-center mb-8">Acesse sua conta de cliente ou área do ateliê</p>
 
                 {error && (
                     <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
@@ -36,12 +42,12 @@ export const Login: React.FC = () => {
                             E-mail
                         </label>
                         <input
-                            type="text" // Using text to allow custom format if needed, but email is safer
+                            type="email"
                             id="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             className="w-full px-3 py-2 border border-wood-300 rounded focus:outline-none focus:ring-2 focus:ring-wood-500 bg-wood-100"
-                            placeholder="ex: Leandra@Painel.com"
+                            placeholder="seu@email.com"
                             required
                         />
                     </div>
@@ -70,8 +76,8 @@ export const Login: React.FC = () => {
                 </form>
 
                 <div className="mt-6 text-center space-y-2">
-                    <p className="text-sm">Não tem conta? <a href="/cadastro" className="text-wood-800 font-bold hover:underline">Cadastre-se</a></p>
-                    <a href="/" className="text-wood-600 hover:underline text-sm font-semibold block">Voltar para o site</a>
+                    <p className="text-sm">Não tem conta? <Link to="/cadastro" className="text-wood-800 font-bold hover:underline">Cadastre-se</Link></p>
+                    <Link to="/" className="text-wood-600 hover:underline text-sm font-semibold block">Voltar para o site</Link>
                 </div>
             </div>
         </div>

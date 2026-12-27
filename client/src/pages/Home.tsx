@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { HeroCarousel } from '../components/HeroCarousel';
 import { ProductCard } from '../components/ProductCard';
-import { CashbackSystem } from '../components/CashbackSystem';
 import { ProductDetailsModal } from '../components/ProductDetailsModal';
 import { useCart } from '../context/CartContext';
 import { supabase } from '../lib/supabase';
@@ -101,10 +100,6 @@ export const Home: React.FC = () => {
                 <h3 className="text-2xl font-bold text-wood-800 mb-4">Feito à Mão com Carinho</h3>
                 <p className="text-wood-700 max-w-2xl mx-auto mb-6">Cada peça é feita com dedicação e carinho.</p>
                 <Link to="/sobre" className="inline-block bg-wood-800 text-gold-400 px-6 py-2 rounded font-bold hover:bg-wood-900 transition-colors duration-150 active:scale-95">Conheça o Ateliê</Link>
-            </div>
-
-            <div className="max-w-2xl mx-auto">
-                <CashbackSystem />
             </div>
 
             {selectedProduct && (
