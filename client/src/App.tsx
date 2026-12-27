@@ -11,6 +11,8 @@ import { ProductManager } from './pages/Admin/ProductManager';
 import { MaterialsManager } from './pages/Admin/MaterialsManager';
 import { ShoppingList } from './pages/Admin/ShoppingList';
 import { FinancialReports } from './pages/Admin/FinancialReports';
+import { CashFlowManager } from './pages/Admin/CashFlowManager';
+import { OrdersManager } from './pages/Admin/OrdersManager';
 import { ProtectedRoute } from './components/ProtectedRoute';
 
 import { CartProvider } from './context/CartContext';
@@ -44,9 +46,11 @@ function App() {
                   <Route path="/admin" element={<ProtectedRoute />}>
                     <Route index element={<Dashboard />} />
                     <Route path="produtos" element={<ProductManager />} />
+                    <Route path="pedidos" element={<OrdersManager />} />
                     <Route path="insumos" element={<MaterialsManager />} />
                     <Route path="lista-compras" element={<ShoppingList />} />
-                    <Route path="financeiro" element={<FinancialReports />} />
+                    <Route path="financeiro" element={<CashFlowManager />} />
+                    <Route path="custos" element={<FinancialReports />} />
                   </Route>
                 </Routes>
               </div>

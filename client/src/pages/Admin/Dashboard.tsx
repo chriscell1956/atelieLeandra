@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Package, ShoppingCart, Users, Power, ArrowLeft, Image as ImageIcon, X, Plus, BarChart2, BookOpen, ListTodo, DollarSign } from 'lucide-react';
+import { LayoutDashboard, Package, ShoppingCart, Users, Power, ArrowLeft, Image as ImageIcon, X, Plus, BarChart2, BookOpen, ListTodo, DollarSign, FolderOpen } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSiteContent } from '../../context/SiteContentContext';
 import { Link } from 'react-router-dom';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, uploadImage } from '../../lib/api';
+import { DrivePickerModal } from '../../components/DrivePickerModal';
 
 export const Dashboard: React.FC = () => {
     const { user, logout } = useAuth();
@@ -72,7 +73,15 @@ export const Dashboard: React.FC = () => {
                         className={`flex items-center space-x-3 w-full p-3 rounded transition-colors hover:bg-wood-700/50`}
                     >
                         <DollarSign size={20} />
-                        <span>Custos e Receitas</span>
+                        <span>Fluxo de Caixa</span>
+                    </Link>
+                    <Link
+                        to="/admin/pedidos"
+                        onClick={() => setIsSidebarOpen(false)}
+                        className={`flex items-center space-x-3 w-full p-3 rounded transition-colors hover:bg-wood-700/50`}
+                    >
+                        <ShoppingCart size={20} />
+                        <span>Pedidos e Encomendas</span>
                     </Link>
                     <button
                         onClick={() => { setActiveTab('carousel'); setIsSidebarOpen(false); }}
@@ -94,10 +103,6 @@ export const Dashboard: React.FC = () => {
                     >
                         <BarChart2 size={20} />
                         <span>Relatórios e Visitas</span>
-                    </button>
-                    <button className="flex items-center space-x-3 w-full p-3 rounded transition-colors hover:bg-wood-700/50 opacity-50 cursor-not-allowed">
-                        <ShoppingCart size={20} />
-                        <span>Pedidos (Em breve)</span>
                     </button>
                 </nav>
                 <div className="p-4 border-t border-wood-700">
@@ -391,11 +396,16 @@ const CarouselSlideItem: React.FC<{
     onRemove: (id: number) => Promise<void>
 }> = ({ slide, index, onUpdate, onRemove }) => {
     const [localData, setLocalData] = useState(slide);
+    const [pendingFile, setPendingFile] = useState<File | null>(null);
+    const [previewUrl, setPreviewUrl] = useState<string>('');
     const [isSaving, setIsSaving] = useState(false);
     const [hasChanges, setHasChanges] = useState(false);
+    const [showDrivePicker, setShowDrivePicker] = useState(false);
 
     useEffect(() => {
         setLocalData(slide);
+        setPendingFile(null);
+        setPreviewUrl('');
         setHasChanges(false);
     }, [slide]);
 
@@ -406,15 +416,26 @@ const CarouselSlideItem: React.FC<{
 
     const handleSave = async () => {
         setIsSaving(true);
-        await onUpdate(slide.id, {
-            title: localData.title,
-            subtitle: localData.subtitle,
-            button_text: localData.button_text,
-            link: localData.link,
-            image: localData.image
-        });
-        setIsSaving(false);
-        setHasChanges(false);
+        try {
+            let imageUrl = localData.image;
+            if (pendingFile) {
+                imageUrl = await uploadImage(pendingFile);
+            }
+            await onUpdate(slide.id, {
+                title: localData.title,
+                subtitle: localData.subtitle,
+                button_text: localData.button_text,
+                link: localData.link,
+                image: imageUrl
+            });
+            setPendingFile(null);
+            setPreviewUrl('');
+            setHasChanges(false);
+        } catch (err: any) {
+            alert('Erro ao salvar slide: ' + (err?.message || 'Erro desconhecido'));
+        } finally {
+            setIsSaving(false);
+        }
     };
 
     return (
@@ -483,29 +504,34 @@ const CarouselSlideItem: React.FC<{
                     <label className="block text-sm font-bold text-wood-700 mb-1">Imagem do Banner</label>
                     <div className="flex flex-col sm:flex-row items-center space-y-4 sm:space-y-0 sm:space-x-4">
                         <div className="w-full h-32 md:w-48 bg-gray-100 rounded border border-gray-300 flex items-center justify-center overflow-hidden relative">
-                            {localData.image ? (
-                                <img src={localData.image} alt="Preview" className="w-full h-full object-cover" />
+                            {(previewUrl || localData.image) ? (
+                                <img src={previewUrl || localData.image} alt="Preview" className="w-full h-full object-cover" />
                             ) : (
                                 <ImageIcon className="text-gray-400" size={32} />
                             )}
                         </div>
-                        <div className="flex-1 w-full">
+                        <div className="flex-1 w-full space-y-2">
                             <input
                                 type="file"
                                 accept="image/*"
                                 onChange={(e) => {
                                     const file = e.target.files?.[0];
                                     if (file) {
-                                        const reader = new FileReader();
-                                        reader.onloadend = () => {
-                                            handleChange('image', reader.result as string);
-                                        };
-                                        reader.readAsDataURL(file);
+                                        setPendingFile(file);
+                                        setPreviewUrl(URL.createObjectURL(file));
+                                        setHasChanges(true);
                                     }
                                 }}
                                 className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-wood-100 file:text-wood-700 hover:file:bg-wood-200 cursor-pointer"
                             />
-                            <p className="text-xs text-gray-500 mt-2">Recomendado: Imagens horizontais de alta qualidade.</p>
+                            <button
+                                type="button"
+                                onClick={() => setShowDrivePicker(true)}
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline"
+                            >
+                                <FolderOpen size={14} /> Escolher imagem do Google Drive
+                            </button>
+                            <p className="text-xs text-gray-500">Recomendado: Imagens horizontais de alta qualidade.</p>
                         </div>
                     </div>
                 </div>
@@ -525,6 +551,15 @@ const CarouselSlideItem: React.FC<{
                     </button>
                 </div>
             </div>
+            <DrivePickerModal
+                isOpen={showDrivePicker}
+                onClose={() => setShowDrivePicker(false)}
+                onSelect={(url) => {
+                    setPendingFile(null);
+                    setPreviewUrl('');
+                    handleChange('image', url);
+                }}
+            />
         </div>
     );
 };

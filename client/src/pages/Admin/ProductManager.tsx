@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, X, Image as ImageIcon, ArrowLeft } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Image as ImageIcon, ArrowLeft, FolderOpen } from 'lucide-react';
 import { apiRequest, uploadImage } from '../../lib/api';
 import { getImageUrl } from '../../lib/imageHelper';
 import { Link } from 'react-router-dom';
+import { DrivePickerModal } from '../../components/DrivePickerModal';
 
 // Types
 interface Product {
@@ -33,6 +34,8 @@ export const ProductManager: React.FC = () => {
     const [editingProduct, setEditingProduct] = useState<Product | null>(null);
     const [productData, setProductData] = useState<Partial<Product>>({});
     const [pendingFiles, setPendingFiles] = useState<(File | null)[]>([null, null, null]);
+    const [isSaving, setIsSaving] = useState(false);
+    const [driveSlotIndex, setDriveSlotIndex] = useState<number | null>(null);
 
     // Mock initial data fetch
     // Fetch from Supabase on mount
@@ -52,6 +55,8 @@ export const ProductManager: React.FC = () => {
     };
 
     const handleSave = async (e: React.FormEvent) => {
+        if (isSaving) return;
+        setIsSaving(true);
         try {
             e.preventDefault();
             const form = e.target as HTMLFormElement;
@@ -144,10 +149,13 @@ export const ProductManager: React.FC = () => {
         } catch (err) {
             console.error('Unexpected error in handleSave:', err);
             alert('Erro inesperado: ' + (err instanceof Error ? err.message : String(err)));
+        } finally {
+            setIsSaving(false);
         }
     };
 
     const handleEdit = (product: Product) => {
+        setPendingFiles([null, null, null]);
         setEditingProduct(product);
         setProductData(product);
         setShowModal(true);
@@ -404,6 +412,13 @@ export const ProductManager: React.FC = () => {
                                                             <span className="text-xs text-wood-600 font-medium">
                                                                 {index === 0 ? "Principal" : `Foto ${index + 1}`}
                                                             </span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setDriveSlotIndex(index)}
+                                                                className="text-[11px] text-blue-700 hover:underline flex items-center gap-1 font-medium"
+                                                            >
+                                                                <FolderOpen size={12} /> Do Drive
+                                                            </button>
                                                         </div>
                                                     );
                                                 })}
@@ -442,15 +457,38 @@ export const ProductManager: React.FC = () => {
                             <button
                                 type="submit"
                                 form="product-form"
-                                className="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-bold shadow-md hover:shadow-lg transition-transform active:scale-95 w-full sm:w-auto flex items-center justify-center gap-2"
+                                disabled={isSaving}
+                                className="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-60 font-bold shadow-md hover:shadow-lg transition-transform active:scale-95 w-full sm:w-auto flex items-center justify-center gap-2"
                             >
                                 <Plus size={20} className="hidden sm:inline" />
-                                <span>{editingProduct ? 'Salvar Alterações' : 'Criar Produto'}</span>
+                                <span>{isSaving ? 'Salvando...' : editingProduct ? 'Salvar Alterações' : 'Criar Produto'}</span>
                             </button>
                         </div>
                     </div>
                 </div>
             )}
+
+            <DrivePickerModal
+                isOpen={driveSlotIndex !== null}
+                onClose={() => setDriveSlotIndex(null)}
+                onSelect={(url) => {
+                    if (driveSlotIndex === null) return;
+                    const idx = driveSlotIndex;
+                    setPendingFiles(prev => {
+                        const next = [...prev];
+                        next[idx] = null;
+                        return next;
+                    });
+                    setProductData(prev => {
+                        const currentImages = [...(prev.images || editingProduct?.images || ['', '', ''])];
+                        currentImages[idx] = url;
+                        if (idx === 0) {
+                            return { ...prev, image_url: url, images: currentImages };
+                        }
+                        return { ...prev, images: currentImages };
+                    });
+                }}
+            />
         </div>
     );
 };

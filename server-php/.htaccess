@@ -1,5 +1,9 @@
 RewriteEngine On
 
+# Preserve Authorization header for PHP-FPM / CGI on Hostinger
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
 # Route /api/* requests to /api/index.php
 RewriteRule ^api/(.*)$ api/index.php?route=$1 [QSA,L]
 

@@ -11,7 +11,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 require_once __DIR__ . '/config.php';
 
-define('ADMIN_EMAIL', 'leandraribeiro.lr.lr@gmail.com');
+define('ADMIN_EMAILS', ['leandraribeiro.lr.lr@gmail.com', 'christianorgdo1@gmail.com']);
+
+function isAdminEmail(string $email): bool {
+    return in_array(strtolower(trim($email)), ADMIN_EMAILS, true);
+}
 
 function jsonResponse($data, int $status = 200): void {
     http_response_code($status);
@@ -111,9 +115,53 @@ function ensureSchema(PDO $pdo): void {
             price DECIMAL(10,2) NOT NULL,
             quantity DECIMAL(10,3) NOT NULL,
             supplier VARCHAR(255) DEFAULT NULL,
+            receipt_url TEXT DEFAULT NULL,
+            notes TEXT,
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS cash_flow (
+            id VARCHAR(64) PRIMARY KEY,
+            type VARCHAR(20) NOT NULL,
+            category VARCHAR(100) NOT NULL,
+            description VARCHAR(255) NOT NULL,
+            amount DECIMAL(10,2) NOT NULL,
+            entry_date DATE NOT NULL,
+            payment_method VARCHAR(50) DEFAULT 'Pix',
+            receipt_url TEXT DEFAULT NULL,
+            order_id VARCHAR(64) DEFAULT NULL,
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS orders (
+            id VARCHAR(64) PRIMARY KEY,
+            customer_name VARCHAR(255) NOT NULL,
+            customer_phone VARCHAR(64) DEFAULT '',
+            items_summary TEXT NOT NULL,
+            total_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+            paid_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
+            status VARCHAR(40) NOT NULL DEFAULT 'orcamento',
+            delivery_type VARCHAR(30) DEFAULT 'correios',
+            tracking_code VARCHAR(100) DEFAULT '',
+            due_date DATE DEFAULT NULL,
+            notes TEXT,
+            created_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+        CREATE TABLE IF NOT EXISTS shopping_reminders (
+            id VARCHAR(64) PRIMARY KEY,
+            item_name VARCHAR(255) NOT NULL,
+            quantity_note VARCHAR(100) DEFAULT '',
+            supplier_note VARCHAR(255) DEFAULT '',
+            priority VARCHAR(20) DEFAULT 'normal',
+            is_done TINYINT(1) NOT NULL DEFAULT 0,
             created_at DATETIME NOT NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     ");
+
+    // Safe migrations for existing purchases table
+    try { $pdo->exec("ALTER TABLE purchases ADD COLUMN receipt_url TEXT DEFAULT NULL"); } catch (Throwable $e) {}
+    try { $pdo->exec("ALTER TABLE purchases ADD COLUMN notes TEXT"); } catch (Throwable $e) {}
 }
 
 function base64UrlEncode(string $data): string {
@@ -133,7 +181,16 @@ function createToken(array $payload): string {
 }
 
 function getAuthUser(): ?array {
-    $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+    $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (!$authHeader && function_exists('apache_request_headers')) {
+        $headers = apache_request_headers();
+        foreach ($headers as $k => $v) {
+            if (strtolower($k) === 'authorization') {
+                $authHeader = $v;
+                break;
+            }
+        }
+    }
     if (!preg_match('/Bearer\s+(.+)/i', $authHeader, $m)) {
         return null;
     }
@@ -264,7 +321,7 @@ try {
             }
 
             $uid = uuidV4();
-            $role = ($email === ADMIN_EMAIL) ? 'admin' : 'user';
+            $role = isAdminEmail($email) ? 'admin' : 'user';
             $hash = password_hash($password, PASSWORD_DEFAULT);
 
             $ins = $pdo->prepare('INSERT INTO users (id, name, email, phone, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -287,7 +344,7 @@ try {
                 jsonResponse(['error' => 'E-mail ou senha inválidos.'], 401);
             }
 
-            $role = ($email === ADMIN_EMAIL) ? 'admin' : ($u['role'] ?: 'user');
+            $role = isAdminEmail($email) ? 'admin' : ($u['role'] ?: 'user');
             $userObj = ['id' => $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'role' => $role];
             jsonResponse(['user' => $userObj, 'token' => createToken($userObj)]);
         }
@@ -335,7 +392,7 @@ try {
 
             $email = strtolower(trim($fbUser['email']));
             $name = trim($fbUser['displayName'] ?? ($b['name'] ?? 'Usuário'));
-            $role = ($email === ADMIN_EMAIL) ? 'admin' : 'user';
+            $role = isAdminEmail($email) ? 'admin' : 'user';
 
             $stmt = $pdo->prepare('SELECT * FROM users WHERE email = ?');
             $stmt->execute([$email]);
@@ -576,20 +633,233 @@ try {
     }
 
     // PURCHASES
-    if ($resource === 'purchases' && $method === 'POST') {
+    if ($resource === 'purchases') {
         requireAdmin();
-        $b = getJsonBody();
-        $pid = uuidV4();
-        $ins = $pdo->prepare('INSERT INTO purchases (id, material_id, price, quantity, supplier, created_at) VALUES (?, ?, ?, ?, ?, ?)');
-        $ins->execute([
-            $pid,
-            $b['material_id'] ?? '',
-            (float)($b['price'] ?? 0),
-            (float)($b['quantity'] ?? 1),
-            $b['supplier'] ?? null,
-            date('Y-m-d H:i:s'),
-        ]);
-        jsonResponse(['id' => $pid], 201);
+        if ($method === 'GET') {
+            $rows = $pdo->query('
+                SELECT p.*, rm.name AS material_name, rm.unit AS material_unit
+                FROM purchases p
+                LEFT JOIN raw_materials rm ON rm.id = p.material_id
+                ORDER BY p.created_at DESC
+                LIMIT 100
+            ')->fetchAll();
+            foreach ($rows as &$r) {
+                $r['price'] = (float)$r['price'];
+                $r['quantity'] = (float)$r['quantity'];
+            }
+            jsonResponse($rows);
+        }
+        if ($method === 'POST') {
+            $b = getJsonBody();
+            $pid = uuidV4();
+            $price = (float)($b['price'] ?? 0);
+            $supplier = $b['supplier'] ?? null;
+            $receiptUrl = $b['receipt_url'] ?? null;
+            $notes = $b['notes'] ?? null;
+            $ins = $pdo->prepare('INSERT INTO purchases (id, material_id, price, quantity, supplier, receipt_url, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $ins->execute([
+                $pid,
+                $b['material_id'] ?? '',
+                $price,
+                (float)($b['quantity'] ?? 1),
+                $supplier,
+                $receiptUrl,
+                $notes,
+                date('Y-m-d H:i:s'),
+            ]);
+            if (!empty($b['add_to_cash_flow']) && $price > 0) {
+                $cfId = uuidV4();
+                $matName = trim($b['material_name'] ?? 'Insumo');
+                $desc = "Compra: $matName" . ($supplier ? " ($supplier)" : '');
+                $pdo->prepare('INSERT INTO cash_flow (id, type, category, description, amount, entry_date, payment_method, receipt_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([$cfId, 'saida', 'Compra de Material', $desc, $price, date('Y-m-d'), $b['payment_method'] ?? 'Pix', $receiptUrl, date('Y-m-d H:i:s')]);
+            }
+            jsonResponse(['id' => $pid], 201);
+        }
+        if ($method === 'DELETE' && $id) {
+            $pdo->prepare('DELETE FROM purchases WHERE id = ?')->execute([$id]);
+            jsonResponse(['ok' => true]);
+        }
+    }
+
+    // CASH FLOW (FLUXO DE CAIXA)
+    if ($resource === 'cash-flow') {
+        requireAdmin();
+        if ($method === 'GET') {
+            $rows = $pdo->query('SELECT * FROM cash_flow ORDER BY entry_date DESC, created_at DESC LIMIT 300')->fetchAll();
+            foreach ($rows as &$r) {
+                $r['amount'] = (float)$r['amount'];
+            }
+            jsonResponse($rows);
+        }
+        if ($method === 'POST') {
+            $b = getJsonBody();
+            $cid = uuidV4();
+            $type = ($b['type'] ?? 'entrada') === 'saida' ? 'saida' : 'entrada';
+            $ins = $pdo->prepare('INSERT INTO cash_flow (id, type, category, description, amount, entry_date, payment_method, receipt_url, order_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $ins->execute([
+                $cid,
+                $type,
+                $b['category'] ?? ($type === 'entrada' ? 'Venda / Encomenda' : 'Compra de Material'),
+                trim($b['description'] ?? ''),
+                (float)($b['amount'] ?? 0),
+                !empty($b['entry_date']) ? $b['entry_date'] : date('Y-m-d'),
+                $b['payment_method'] ?? 'Pix',
+                $b['receipt_url'] ?? null,
+                $b['order_id'] ?? null,
+                date('Y-m-d H:i:s'),
+            ]);
+            jsonResponse(['id' => $cid], 201);
+        }
+        if ($method === 'PUT' && $id) {
+            $b = getJsonBody();
+            $type = ($b['type'] ?? 'entrada') === 'saida' ? 'saida' : 'entrada';
+            $upd = $pdo->prepare('UPDATE cash_flow SET type=?, category=?, description=?, amount=?, entry_date=?, payment_method=?, receipt_url=? WHERE id=?');
+            $upd->execute([
+                $type,
+                $b['category'] ?? 'Outros',
+                trim($b['description'] ?? ''),
+                (float)($b['amount'] ?? 0),
+                !empty($b['entry_date']) ? $b['entry_date'] : date('Y-m-d'),
+                $b['payment_method'] ?? 'Pix',
+                $b['receipt_url'] ?? null,
+                $id,
+            ]);
+            jsonResponse(['ok' => true]);
+        }
+        if ($method === 'DELETE' && $id) {
+            $pdo->prepare('DELETE FROM cash_flow WHERE id = ?')->execute([$id]);
+            jsonResponse(['ok' => true]);
+        }
+    }
+
+    // ORDERS (PEDIDOS E ENCOMENDAS)
+    if ($resource === 'orders') {
+        requireAdmin();
+        if ($method === 'GET') {
+            $rows = $pdo->query('SELECT * FROM orders ORDER BY created_at DESC LIMIT 200')->fetchAll();
+            foreach ($rows as &$r) {
+                $r['total_amount'] = (float)$r['total_amount'];
+                $r['paid_amount'] = (float)$r['paid_amount'];
+            }
+            jsonResponse($rows);
+        }
+        if ($method === 'POST') {
+            $b = getJsonBody();
+            $oid = uuidV4();
+            $ins = $pdo->prepare('INSERT INTO orders (id, customer_name, customer_phone, items_summary, total_amount, paid_amount, status, delivery_type, tracking_code, due_date, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $ins->execute([
+                $oid,
+                trim($b['customer_name'] ?? ''),
+                trim($b['customer_phone'] ?? ''),
+                trim($b['items_summary'] ?? ''),
+                (float)($b['total_amount'] ?? 0),
+                (float)($b['paid_amount'] ?? 0),
+                $b['status'] ?? 'orcamento',
+                $b['delivery_type'] ?? 'correios',
+                trim($b['tracking_code'] ?? ''),
+                !empty($b['due_date']) ? $b['due_date'] : null,
+                $b['notes'] ?? '',
+                date('Y-m-d H:i:s'),
+            ]);
+            jsonResponse(['id' => $oid], 201);
+        }
+        if ($method === 'PUT' && $id) {
+            $b = getJsonBody();
+            $upd = $pdo->prepare('UPDATE orders SET customer_name=?, customer_phone=?, items_summary=?, total_amount=?, paid_amount=?, status=?, delivery_type=?, tracking_code=?, due_date=?, notes=? WHERE id=?');
+            $upd->execute([
+                trim($b['customer_name'] ?? ''),
+                trim($b['customer_phone'] ?? ''),
+                trim($b['items_summary'] ?? ''),
+                (float)($b['total_amount'] ?? 0),
+                (float)($b['paid_amount'] ?? 0),
+                $b['status'] ?? 'orcamento',
+                $b['delivery_type'] ?? 'correios',
+                trim($b['tracking_code'] ?? ''),
+                !empty($b['due_date']) ? $b['due_date'] : null,
+                $b['notes'] ?? '',
+                $id,
+            ]);
+            jsonResponse(['ok' => true]);
+        }
+        if ($method === 'DELETE' && $id) {
+            $pdo->prepare('DELETE FROM orders WHERE id = ?')->execute([$id]);
+            jsonResponse(['ok' => true]);
+        }
+    }
+
+    // SHOPPING REMINDERS (LEMBRETES DE COMPRA)
+    if ($resource === 'reminders') {
+        requireAdmin();
+        if ($method === 'GET') {
+            $rows = $pdo->query('SELECT * FROM shopping_reminders ORDER BY is_done ASC, FIELD(priority, "urgente", "normal"), created_at DESC')->fetchAll();
+            foreach ($rows as &$r) {
+                $r['is_done'] = (bool)$r['is_done'];
+            }
+            jsonResponse($rows);
+        }
+        if ($method === 'POST') {
+            $b = getJsonBody();
+            $rid = uuidV4();
+            $ins = $pdo->prepare('INSERT INTO shopping_reminders (id, item_name, quantity_note, supplier_note, priority, is_done, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            $ins->execute([
+                $rid,
+                trim($b['item_name'] ?? ''),
+                trim($b['quantity_note'] ?? ''),
+                trim($b['supplier_note'] ?? ''),
+                ($b['priority'] ?? 'normal') === 'urgente' ? 'urgente' : 'normal',
+                !empty($b['is_done']) ? 1 : 0,
+                date('Y-m-d H:i:s'),
+            ]);
+            jsonResponse(['id' => $rid], 201);
+        }
+        if ($method === 'PUT' && $id) {
+            $b = getJsonBody();
+            $upd = $pdo->prepare('UPDATE shopping_reminders SET item_name=?, quantity_note=?, supplier_note=?, priority=?, is_done=? WHERE id=?');
+            $upd->execute([
+                trim($b['item_name'] ?? ''),
+                trim($b['quantity_note'] ?? ''),
+                trim($b['supplier_note'] ?? ''),
+                ($b['priority'] ?? 'normal') === 'urgente' ? 'urgente' : 'normal',
+                !empty($b['is_done']) ? 1 : 0,
+                $id,
+            ]);
+            jsonResponse(['ok' => true]);
+        }
+        if ($method === 'DELETE' && $id) {
+            $pdo->prepare('DELETE FROM shopping_reminders WHERE id = ?')->execute([$id]);
+            jsonResponse(['ok' => true]);
+        }
+    }
+
+    // GOOGLE DRIVE CATALOG (PUBLIC SHARED FOLDER)
+    if ($resource === 'drive-catalog' && $method === 'GET') {
+        requireAdmin();
+        $folderId = trim($_GET['folder_id'] ?? (defined('DRIVE_FOLDER_ID') ? DRIVE_FOLDER_ID : '1jHiyBUpXEFPclJkXGX3B58-9v0kuQaN9'));
+        $apiKey = defined('FIREBASE_API_KEY') ? FIREBASE_API_KEY : '';
+        if (!$folderId || !$apiKey) {
+            jsonResponse(['files' => [], 'folder_id' => $folderId, 'configured' => false]);
+        }
+        $q = urlencode("'$folderId' in parents and trashed = false and mimeType contains 'image/'");
+        $url = "https://www.googleapis.com/drive/v3/files?q=$q&fields=files(id,name,mimeType,thumbnailLink,webContentLink)&orderBy=modifiedTime%20desc&pageSize=100&key=" . urlencode($apiKey);
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10]);
+        $resp = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($httpCode !== 200) {
+            jsonResponse(['error' => 'Não foi possível listar a pasta do Google Drive. Verifique se a Drive API está ativa e a pasta compartilhada.', 'details' => json_decode($resp ?: '{}', true)], 502);
+        }
+        $data = json_decode($resp ?: '{}', true);
+        $files = array_map(function ($f) {
+            return [
+                'id' => $f['id'],
+                'name' => $f['name'],
+                'url' => 'https://lh3.googleusercontent.com/d/' . $f['id'],
+                'thumbnail' => $f['thumbnailLink'] ?? ('https://lh3.googleusercontent.com/d/' . $f['id']),
+            ];
+        }, $data['files'] ?? []);
+        jsonResponse(['files' => $files, 'folder_id' => $folderId, 'configured' => true]);
     }
 
     // PRODUCT MATERIALS (RECIPES)
@@ -643,18 +913,26 @@ try {
     // UPLOAD IMAGE
     if ($resource === 'upload' && $method === 'POST') {
         requireAdmin();
-        if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
-            jsonResponse(['error' => 'Nenhum arquivo válido enviado.'], 400);
+        if (!isset($_FILES['file'])) {
+            jsonResponse(['error' => 'Nenhum arquivo recebido pelo servidor.'], 400);
+        }
+        if ($_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            $errCode = $_FILES['file']['error'];
+            $msg = $errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE
+                ? 'Imagem muito grande para o limite do servidor.'
+                : "Erro no envio do arquivo (código $errCode).";
+            jsonResponse(['error' => $msg], 400);
         }
         $uploadDir = dirname(__DIR__) . '/uploads';
         if (!is_dir($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
         $ext = strtolower(pathinfo($_FILES['file']['name'], PATHINFO_EXTENSION));
-        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'], true)) {
             $ext = 'webp';
         }
-        $filename = uniqid('img_', true) . '.' . $ext;
+        $prefix = $ext === 'pdf' ? 'doc_' : 'img_';
+        $filename = uniqid($prefix, true) . '.' . $ext;
         $target = $uploadDir . '/' . $filename;
         if (!move_uploaded_file($_FILES['file']['tmp_name'], $target)) {
             jsonResponse(['error' => 'Falha ao salvar imagem no servidor.'], 500);

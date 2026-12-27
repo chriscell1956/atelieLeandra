@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, PackagePlus, Receipt, Search, Upload, Loader2, Camera } from 'lucide-react';
+import { ArrowLeft, PackagePlus, Receipt, Search, Upload, Loader2, Camera, FileText } from 'lucide-react';
 import { apiRequest, uploadImage } from '../../lib/api';
 import { Link } from 'react-router-dom';
 
@@ -14,8 +14,21 @@ interface RawMaterial {
   last_supplier: string | null;
 }
 
+interface PurchaseRecord {
+  id: string;
+  material_id: string;
+  material_name?: string;
+  material_unit?: string;
+  price: number;
+  quantity: number;
+  supplier: string | null;
+  receipt_url?: string | null;
+  created_at: string;
+}
+
 export const MaterialsManager: React.FC = () => {
   const [materials, setMaterials] = useState<RawMaterial[]>([]);
+  const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   
@@ -39,6 +52,8 @@ export const MaterialsManager: React.FC = () => {
   const [price, setPrice] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [supplier, setSupplier] = useState('');
+  const [receiptUrl, setReceiptUrl] = useState('');
+  const [addToCashFlow, setAddToCashFlow] = useState(true);
 
   useEffect(() => {
     fetchMaterials();
@@ -47,8 +62,12 @@ export const MaterialsManager: React.FC = () => {
   const fetchMaterials = async () => {
     setLoading(true);
     try {
-      const list = await apiRequest<RawMaterial[]>('/materials');
+      const [list, purchaseList] = await Promise.all([
+        apiRequest<RawMaterial[]>('/materials'),
+        apiRequest<PurchaseRecord[]>('/purchases'),
+      ]);
       setMaterials(list);
+      setPurchases(purchaseList);
     } catch (error) {
       console.error('Error fetching materials:', error);
     }
@@ -113,6 +132,20 @@ export const MaterialsManager: React.FC = () => {
     }
   };
 
+  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    try {
+      if (!e.target.files || e.target.files.length === 0) return;
+      const file = e.target.files[0];
+      setIsUploading(true);
+      const url = await uploadImage(file);
+      setReceiptUrl(url);
+    } catch (error) {
+      alert('Erro ao enviar Nota Fiscal / comprovante.');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   const handleAddPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMaterial || !price || !quantity) return;
@@ -125,9 +158,12 @@ export const MaterialsManager: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           material_id: selectedMaterial.id,
+          material_name: selectedMaterial.name,
           price: numPrice,
           quantity: numQty,
           supplier: supplier || null,
+          receipt_url: receiptUrl || null,
+          add_to_cash_flow: addToCashFlow,
         }),
       });
 
@@ -158,6 +194,8 @@ export const MaterialsManager: React.FC = () => {
     setPrice('');
     setQuantity('1');
     setSupplier('');
+    setReceiptUrl('');
+    setAddToCashFlow(true);
     setSelectedMaterial(null);
   };
 
@@ -264,6 +302,52 @@ export const MaterialsManager: React.FC = () => {
         )}
       </div>
 
+      {/* Histórico de Compras e Notas Fiscais */}
+      <div className="bg-white rounded-lg shadow-md p-6 mb-8 border border-wood-100">
+        <h2 className="text-xl font-bold text-wood-900 mb-4 flex items-center gap-2">
+          <Receipt className="text-gold-500" size={22} />
+          Histórico de Compras e Notas Fiscais
+        </h2>
+        {purchases.length === 0 ? (
+          <p className="text-sm text-gray-500">Nenhuma compra registrada ainda. Clique em "Lançar Nota" em algum insumo acima.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-200 text-sm">
+              <thead className="bg-wood-50">
+                <tr>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-wood-600 uppercase">Data</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-wood-600 uppercase">Insumo</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-wood-600 uppercase">Qtd</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-wood-600 uppercase">Total Pago</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-wood-600 uppercase">Fornecedor</th>
+                  <th className="px-4 py-2 text-right text-xs font-medium text-wood-600 uppercase">Nota Fiscal</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200">
+                {purchases.map((p) => (
+                  <tr key={p.id} className="hover:bg-wood-50">
+                    <td className="px-4 py-2 text-gray-600">{new Date(p.created_at).toLocaleDateString('pt-BR')}</td>
+                    <td className="px-4 py-2 font-medium text-wood-900">{p.material_name || 'Insumo'}</td>
+                    <td className="px-4 py-2 text-gray-600">{p.quantity}</td>
+                    <td className="px-4 py-2 font-semibold text-red-700">R$ {Number(p.price).toFixed(2)}</td>
+                    <td className="px-4 py-2 text-gray-600">{p.supplier || '-'}</td>
+                    <td className="px-4 py-2 text-right">
+                      {p.receipt_url ? (
+                        <a href={p.receipt_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium">
+                          <FileText size={14} /> Abrir Nota
+                        </a>
+                      ) : (
+                        <span className="text-xs text-gray-400">Sem anexo</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* Modal Add Material */}
       {showAddModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -359,6 +443,18 @@ export const MaterialsManager: React.FC = () => {
                 <label className="block text-sm font-medium text-gray-700 mb-1">Local da Compra / Fornecedor</label>
                 <input type="text" value={supplier} onChange={e => setSupplier(e.target.value)} className="w-full border-gray-300 rounded-md" placeholder="Ex: Shopee, Papelaria Central..." />
               </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Foto/PDF da Nota Fiscal (Opcional)</label>
+                <label className="cursor-pointer bg-wood-50 border border-dashed border-wood-300 px-3 py-2 rounded-md hover:bg-wood-100 flex items-center gap-2 text-sm text-wood-800">
+                  {isUploading ? <Loader2 className="animate-spin" size={16} /> : <Upload size={16} />}
+                  <span>{receiptUrl ? 'Nota anexada ✓' : 'Anexar Nota Fiscal ou Comprovante'}</span>
+                  <input type="file" accept="image/*,.pdf" onChange={handleReceiptUpload} className="hidden" disabled={isUploading} />
+                </label>
+              </div>
+              <label className="flex items-center gap-2 text-sm text-wood-800 cursor-pointer">
+                <input type="checkbox" checked={addToCashFlow} onChange={e => setAddToCashFlow(e.target.checked)} className="rounded text-wood-600" />
+                <span>Lançar esta compra como saída no Fluxo de Caixa</span>
+              </label>
               <div className="bg-blue-50 p-3 rounded-md text-sm text-blue-800">
                 <p>Custo Unitário Calculado: <strong>R$ {price && quantity ? (parseFloat(price) / parseFloat(quantity)).toFixed(2) : '0.00'}</strong></p>
               </div>
