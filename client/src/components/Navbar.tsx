@@ -86,6 +86,10 @@ export const Navbar: React.FC = () => {
                         <Link to="/produtos" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium">Produtos</Link>
                         <Link to="/sobre" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium">Sobre</Link>
                         <Link to="/contato" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium">Contato</Link>
+                        <a href="https://www.instagram.com/leandraribeiroatelie?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw==" target="_blank" rel="noopener noreferrer" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium flex items-center space-x-2 text-pink-300">
+                            <Instagram size={18} />
+                            <span>Instagram</span>
+                        </a>
                         <Link to="/carrinho" onClick={() => setIsOpen(false)} className="hover:bg-wood-700 block px-3 py-2 rounded-md text-base font-medium flex items-center justify-between">
                             <span>Carrinho / Frete</span>
                             {totalItems > 0 && <span className="bg-gold-500 text-wood-900 text-xs font-bold px-2 py-0.5 rounded-full">{totalItems}</span>}

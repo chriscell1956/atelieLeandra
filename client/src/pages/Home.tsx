@@ -69,9 +69,9 @@ export const Home: React.FC = () => {
             <HeroCarousel />
 
             <div className="mb-12">
-                <div className="flex items-center justify-between mb-8">
-                    <h2 className="text-3xl font-bold text-wood-800 border-l-4 border-gold-500 pl-4">Destaques da Semana</h2>
-                    <Link to="/produtos" className="text-wood-600 font-semibold hover:text-wood-800 hover:underline">Ver todos</Link>
+                <div className="flex items-center justify-between gap-4 mb-8">
+                    <h2 className="text-2xl sm:text-3xl font-bold text-wood-800 border-l-4 border-gold-500 pl-4">Destaques da Semana</h2>
+                    <Link to="/produtos" className="text-wood-600 font-semibold hover:text-wood-800 hover:underline whitespace-nowrap shrink-0">Ver todos</Link>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
