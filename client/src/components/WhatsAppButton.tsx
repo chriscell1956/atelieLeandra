@@ -1,7 +1,13 @@
 import React from 'react';
 import { MessageCircle } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 
 export const WhatsAppButton: React.FC = () => {
+    const location = useLocation();
+    if (location.pathname.startsWith('/admin')) {
+        return null;
+    }
+
     // Substitua pelo número real da Leandra
     // O formato deve ser apenas números: 55 + DDD + Número
     const phoneNumber = "5518997075761";

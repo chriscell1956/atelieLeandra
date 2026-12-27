@@ -959,6 +959,353 @@ try {
         jsonResponse(['url' => '/uploads/' . $filename]);
     }
 
+    // MCP INFO (ADMIN ONLY - FOR ZAPIER / AGENT CONNECTION)
+    if ($resource === 'mcp-info' && $method === 'GET') {
+        requireAdmin();
+        $mcpKey = defined('MCP_API_KEY') ? MCP_API_KEY : hash_hmac('sha256', 'zapier-mcp-key-v1', JWT_SECRET);
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'atelie.painelshop.top';
+        jsonResponse([
+            'url' => "$scheme://$host/api/mcp",
+            'token' => $mcpKey,
+            'auth_header' => "Authorization: Bearer $mcpKey",
+        ]);
+    }
+
+    // MCP STREAMABLE HTTP SERVER (JSON-RPC 2.0 FOR ZAPIER & AI AGENTS)
+    if ($resource === 'mcp') {
+        header('Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key, Mcp-Session-Id');
+        $expectedKey = defined('MCP_API_KEY') ? MCP_API_KEY : hash_hmac('sha256', 'zapier-mcp-key-v1', JWT_SECRET);
+        $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+        $providedKey = '';
+        if (preg_match('/Bearer\s+(.+)/i', $authHeader, $m)) {
+            $providedKey = trim($m[1]);
+        } elseif (!empty($_SERVER['HTTP_X_API_KEY'])) {
+            $providedKey = trim($_SERVER['HTTP_X_API_KEY']);
+        } elseif (!empty($_GET['key'])) {
+            $providedKey = trim($_GET['key']);
+        }
+
+        if (!$providedKey || !hash_equals($expectedKey, $providedKey)) {
+            jsonResponse([
+                'jsonrpc' => '2.0',
+                'id' => null,
+                'error' => ['code' => -32001, 'message' => 'Unauthorized: invalid or missing MCP Bearer token'],
+            ], 401);
+        }
+
+        if ($method === 'GET') {
+            jsonResponse(['ok' => true, 'protocol' => 'mcp', 'server' => 'atelie-leandra-mcp', 'version' => '1.0.0']);
+        }
+
+        $rpc = getJsonBody();
+        $rpcId = $rpc['id'] ?? null;
+        $rpcMethod = $rpc['method'] ?? '';
+        $params = $rpc['params'] ?? [];
+
+        if ($rpcMethod === 'notifications/initialized') {
+            http_response_code(202);
+            exit;
+        }
+
+        if ($rpcMethod === 'ping') {
+            jsonResponse(['jsonrpc' => '2.0', 'id' => $rpcId, 'result' => new stdClass()]);
+        }
+
+        if ($rpcMethod === 'initialize') {
+            jsonResponse([
+                'jsonrpc' => '2.0',
+                'id' => $rpcId,
+                'result' => [
+                    'protocolVersion' => '2024-11-05',
+                    'capabilities' => ['tools' => ['listChanged' => false]],
+                    'serverInfo' => ['name' => 'atelie-leandra-mcp', 'version' => '1.0.0'],
+                ],
+            ]);
+        }
+
+        $tools = [
+            [
+                'name' => 'get_cash_flow_summary',
+                'description' => 'Retorna o resumo do Fluxo de Caixa (entradas, saídas, saldo) e os últimos lançamentos.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'month' => ['type' => 'string', 'description' => 'Filtro opcional de mês no formato YYYY-MM'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'add_cash_flow_entry',
+                'description' => 'Registra uma nova entrada ou saída no Fluxo de Caixa do ateliê.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['type', 'description', 'amount'],
+                    'properties' => [
+                        'type' => ['type' => 'string', 'enum' => ['entrada', 'saida']],
+                        'description' => ['type' => 'string'],
+                        'amount' => ['type' => 'number'],
+                        'category' => ['type' => 'string'],
+                        'payment_method' => ['type' => 'string'],
+                        'entry_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'list_orders',
+                'description' => 'Lista pedidos e encomendas do ateliê (opcionalmente filtrados por status).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'status' => ['type' => 'string', 'enum' => ['orcamento', 'producao', 'pronto', 'enviado', 'entregue', 'cancelado']],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'create_order',
+                'description' => 'Cria um novo pedido ou encomenda para cliente.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['customer_name', 'items_summary', 'total_amount'],
+                    'properties' => [
+                        'customer_name' => ['type' => 'string'],
+                        'customer_phone' => ['type' => 'string'],
+                        'items_summary' => ['type' => 'string'],
+                        'total_amount' => ['type' => 'number'],
+                        'paid_amount' => ['type' => 'number'],
+                        'status' => ['type' => 'string'],
+                        'delivery_type' => ['type' => 'string'],
+                        'tracking_code' => ['type' => 'string'],
+                        'due_date' => ['type' => 'string'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'update_order_status',
+                'description' => 'Atualiza o status, código de rastreio dos Correios ou valor pago de um pedido.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['order_id'],
+                    'properties' => [
+                        'order_id' => ['type' => 'string'],
+                        'status' => ['type' => 'string'],
+                        'tracking_code' => ['type' => 'string'],
+                        'paid_amount' => ['type' => 'number'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'list_reminders',
+                'description' => 'Lista os lembretes de compra de insumos do ateliê.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'include_done' => ['type' => 'boolean'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'add_reminder',
+                'description' => 'Anota um lembrete rápido de material que precisa comprar.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['item_name'],
+                    'properties' => [
+                        'item_name' => ['type' => 'string'],
+                        'quantity_note' => ['type' => 'string'],
+                        'priority' => ['type' => 'string', 'enum' => ['normal', 'urgente']],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'list_products',
+                'description' => 'Lista os produtos do catálogo do ateliê.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'highlight_only' => ['type' => 'boolean'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'create_or_update_product',
+                'description' => 'Cria ou atualiza um produto do catálogo (preço, estoque, descrição, destaque).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['name', 'price'],
+                    'properties' => [
+                        'id' => ['type' => 'string'],
+                        'name' => ['type' => 'string'],
+                        'price' => ['type' => 'number'],
+                        'category' => ['type' => 'string'],
+                        'stock' => ['type' => 'integer'],
+                        'description' => ['type' => 'string'],
+                        'is_highlight' => ['type' => 'boolean'],
+                    ],
+                ],
+            ],
+        ];
+
+        if ($rpcMethod === 'tools/list') {
+            jsonResponse(['jsonrpc' => '2.0', 'id' => $rpcId, 'result' => ['tools' => $tools]]);
+        }
+
+        if ($rpcMethod === 'tools/call') {
+            $toolName = $params['name'] ?? '';
+            $args = $params['arguments'] ?? [];
+            $out = null;
+
+            if ($toolName === 'get_cash_flow_summary') {
+                $month = trim($args['month'] ?? '');
+                if ($month !== '') {
+                    $stmt = $pdo->prepare('SELECT * FROM cash_flow WHERE entry_date LIKE ? ORDER BY entry_date DESC, created_at DESC LIMIT 100');
+                    $stmt->execute([$month . '%']);
+                    $rows = $stmt->fetchAll();
+                } else {
+                    $rows = $pdo->query('SELECT * FROM cash_flow ORDER BY entry_date DESC, created_at DESC LIMIT 100')->fetchAll();
+                }
+                $entradas = 0.0;
+                $saidas = 0.0;
+                foreach ($rows as $r) {
+                    if ($r['type'] === 'entrada') $entradas += (float)$r['amount'];
+                    else $saidas += (float)$r['amount'];
+                }
+                $out = [
+                    'month' => $month ?: 'todos',
+                    'entradas' => round($entradas, 2),
+                    'saidas' => round($saidas, 2),
+                    'saldo' => round($entradas - $saidas, 2),
+                    'recent_entries' => array_slice($rows, 0, 15),
+                ];
+            } elseif ($toolName === 'add_cash_flow_entry') {
+                $cid = uuidV4();
+                $type = ($args['type'] ?? 'entrada') === 'saida' ? 'saida' : 'entrada';
+                $pdo->prepare('INSERT INTO cash_flow (id, type, category, description, amount, entry_date, payment_method, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([
+                        $cid,
+                        $type,
+                        $args['category'] ?? ($type === 'entrada' ? 'Venda / Encomenda' : 'Compra de Material'),
+                        trim($args['description'] ?? ''),
+                        (float)($args['amount'] ?? 0),
+                        !empty($args['entry_date']) ? $args['entry_date'] : date('Y-m-d'),
+                        $args['payment_method'] ?? 'Pix',
+                        date('Y-m-d H:i:s'),
+                    ]);
+                $out = ['ok' => true, 'id' => $cid];
+            } elseif ($toolName === 'list_orders') {
+                $status = trim($args['status'] ?? '');
+                if ($status !== '') {
+                    $stmt = $pdo->prepare('SELECT * FROM orders WHERE status = ? ORDER BY created_at DESC LIMIT 50');
+                    $stmt->execute([$status]);
+                    $out = $stmt->fetchAll();
+                } else {
+                    $out = $pdo->query('SELECT * FROM orders ORDER BY created_at DESC LIMIT 50')->fetchAll();
+                }
+            } elseif ($toolName === 'create_order') {
+                $oid = uuidV4();
+                $pdo->prepare('INSERT INTO orders (id, customer_name, customer_phone, items_summary, total_amount, paid_amount, status, delivery_type, tracking_code, due_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                    ->execute([
+                        $oid,
+                        trim($args['customer_name'] ?? ''),
+                        trim($args['customer_phone'] ?? ''),
+                        trim($args['items_summary'] ?? ''),
+                        (float)($args['total_amount'] ?? 0),
+                        (float)($args['paid_amount'] ?? 0),
+                        $args['status'] ?? 'orcamento',
+                        $args['delivery_type'] ?? 'correios',
+                        trim($args['tracking_code'] ?? ''),
+                        !empty($args['due_date']) ? $args['due_date'] : null,
+                        date('Y-m-d H:i:s'),
+                    ]);
+                $out = ['ok' => true, 'id' => $oid];
+            } elseif ($toolName === 'update_order_status') {
+                $oid = $args['order_id'] ?? '';
+                $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = ?');
+                $stmt->execute([$oid]);
+                $ord = $stmt->fetch();
+                if (!$ord) {
+                    jsonResponse(['jsonrpc' => '2.0', 'id' => $rpcId, 'result' => ['isError' => true, 'content' => [['type' => 'text', 'text' => 'Pedido não encontrado.']]]]);
+                }
+                $pdo->prepare('UPDATE orders SET status=?, tracking_code=?, paid_amount=? WHERE id=?')
+                    ->execute([
+                        $args['status'] ?? $ord['status'],
+                        array_key_exists('tracking_code', $args) ? trim((string)$args['tracking_code']) : $ord['tracking_code'],
+                        array_key_exists('paid_amount', $args) ? (float)$args['paid_amount'] : (float)$ord['paid_amount'],
+                        $oid,
+                    ]);
+                $out = ['ok' => true, 'id' => $oid];
+            } elseif ($toolName === 'list_reminders') {
+                $includeDone = !empty($args['include_done']);
+                $sql = $includeDone
+                    ? 'SELECT * FROM shopping_reminders ORDER BY is_done ASC, created_at DESC'
+                    : 'SELECT * FROM shopping_reminders WHERE is_done = 0 ORDER BY FIELD(priority, "urgente", "normal"), created_at DESC';
+                $out = $pdo->query($sql)->fetchAll();
+            } elseif ($toolName === 'add_reminder') {
+                $rid = uuidV4();
+                $pdo->prepare('INSERT INTO shopping_reminders (id, item_name, quantity_note, priority, is_done, created_at) VALUES (?, ?, ?, ?, 0, ?)')
+                    ->execute([
+                        $rid,
+                        trim($args['item_name'] ?? ''),
+                        trim($args['quantity_note'] ?? ''),
+                        ($args['priority'] ?? 'normal') === 'urgente' ? 'urgente' : 'normal',
+                        date('Y-m-d H:i:s'),
+                    ]);
+                $out = ['ok' => true, 'id' => $rid];
+            } elseif ($toolName === 'list_products') {
+                $sql = !empty($args['highlight_only'])
+                    ? 'SELECT id, code, name, price, category, stock, is_highlight FROM products WHERE is_highlight = 1 ORDER BY created_at DESC'
+                    : 'SELECT id, code, name, price, category, stock, is_highlight FROM products ORDER BY created_at DESC';
+                $out = $pdo->query($sql)->fetchAll();
+            } elseif ($toolName === 'create_or_update_product') {
+                $pid = $args['id'] ?? uuidV4();
+                $stmt = $pdo->prepare('SELECT id FROM products WHERE id = ?');
+                $stmt->execute([$pid]);
+                if ($stmt->fetch()) {
+                    $pdo->prepare('UPDATE products SET name=?, price=?, category=?, stock=?, description=?, is_highlight=? WHERE id=?')
+                        ->execute([
+                            $args['name'],
+                            (float)$args['price'],
+                            $args['category'] ?? 'Geral',
+                            (int)($args['stock'] ?? 0),
+                            $args['description'] ?? '',
+                            !empty($args['is_highlight']) ? 1 : 0,
+                            $pid,
+                        ]);
+                } else {
+                    $maxCode = (int)$pdo->query('SELECT COALESCE(MAX(code), 100) FROM products')->fetchColumn();
+                    $pdo->prepare('INSERT INTO products (id, name, price, category, is_highlight, image_url, images, description, stock, code, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                        ->execute([
+                            $pid,
+                            $args['name'],
+                            (float)$args['price'],
+                            $args['category'] ?? 'Geral',
+                            !empty($args['is_highlight']) ? 1 : 0,
+                            '',
+                            '[]',
+                            $args['description'] ?? '',
+                            (int)($args['stock'] ?? 0),
+                            max(101, $maxCode + 1),
+                            '{}',
+                            date('Y-m-d H:i:s'),
+                        ]);
+                }
+                $out = ['ok' => true, 'id' => $pid];
+            } else {
+                jsonResponse(['jsonrpc' => '2.0', 'id' => $rpcId, 'error' => ['code' => -32601, 'message' => "Ferramenta desconhecida: $toolName"]], 404);
+            }
+
+            jsonResponse([
+                'jsonrpc' => '2.0',
+                'id' => $rpcId,
+                'result' => [
+                    'content' => [['type' => 'text', 'text' => json_encode($out, JSON_UNESCAPED_UNICODE)]],
+                ],
+            ]);
+        }
+
+        jsonResponse(['jsonrpc' => '2.0', 'id' => $rpcId, 'error' => ['code' => -32601, 'message' => "Método não suportado: $rpcMethod"]], 404);
+    }
+
     jsonResponse(['error' => 'Rota não encontrada'], 404);
 } catch (Throwable $e) {
     jsonResponse(['error' => $e->getMessage()], 500);

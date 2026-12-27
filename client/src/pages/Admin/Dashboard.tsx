@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Package, ShoppingCart, Users, Power, ArrowLeft, Image as ImageIcon, X, Plus, BarChart2, BookOpen, ListTodo, DollarSign, FolderOpen } from 'lucide-react';
+import { LayoutDashboard, Package, ShoppingCart, Users, Power, ArrowLeft, Image as ImageIcon, X, Plus, BarChart2, BookOpen, ListTodo, DollarSign, FolderOpen, Plug, Copy, Check } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSiteContent } from '../../context/SiteContentContext';
 import { Link } from 'react-router-dom';
@@ -10,25 +10,12 @@ export const Dashboard: React.FC = () => {
     const { user, logout } = useAuth();
     const { slides, updateSlide, addSlide, removeSlide } = useSiteContent();
     const [activeTab, setActiveTab] = useState('overview');
-    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [, setIsSidebarOpen] = useState(false);
 
     return (
-        <div className="flex h-[calc(100vh-80px)] relative">
-            {/* Mobile Sidebar Toggle - Adjusted to be visible below fixed navbar if needed */}
-            <button
-                className="md:hidden fixed top-24 left-4 z-30 bg-gold-500 text-wood-900 p-3 rounded-full shadow-2xl border-2 border-wood-800"
-                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            >
-                {isSidebarOpen ? <ArrowLeft size={24} /> : <LayoutDashboard size={24} />}
-            </button>
-
-            {/* Sidebar */}
-            <aside className={`
-                w-64 bg-wood-800 text-wood-100 flex-col
-                fixed md:relative z-40 h-full transition-transform duration-300 ease-in-out
-                ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
-                shadow-2xl md:shadow-none
-            `}>
+        <div className="flex flex-col md:flex-row min-h-[calc(100vh-80px)] relative">
+            {/* Sidebar Desktop */}
+            <aside className="hidden md:flex w-64 bg-wood-800 text-wood-100 flex-col shrink-0">
                 <div className="p-6 border-b border-wood-700 flex justify-between items-center">
                     <h2 className="text-xl font-bold text-gold-500">Administração</h2>
                     <button onClick={() => setIsSidebarOpen(false)} className="md:hidden text-gray-400 hover:text-white">
@@ -104,6 +91,13 @@ export const Dashboard: React.FC = () => {
                         <BarChart2 size={20} />
                         <span>Relatórios e Visitas</span>
                     </button>
+                    <button
+                        onClick={() => { setActiveTab('mcp'); setIsSidebarOpen(false); }}
+                        className={`flex items-center space-x-3 w-full p-3 rounded transition-colors ${activeTab === 'mcp' ? 'bg-wood-700 text-gold-400' : 'hover:bg-wood-700/50'}`}
+                    >
+                        <Plug size={20} />
+                        <span>Zapier / MCP</span>
+                    </button>
                 </nav>
                 <div className="p-4 border-t border-wood-700">
                     <Link to="/" className="flex items-center space-x-3 text-wood-300 hover:text-white mb-4 transition-colors">
@@ -118,13 +112,36 @@ export const Dashboard: React.FC = () => {
             </aside>
 
             {/* Main Content */}
-            <main className="flex-1 p-8 overflow-y-auto bg-wood-50">
-                <header className="flex justify-between items-center mb-8">
+            <main className="flex-1 p-4 sm:p-8 overflow-y-auto bg-wood-50">
+                {/* Mobile App Top Pills */}
+                <div className="md:hidden flex gap-2 overflow-x-auto pb-3 mb-4 -mx-1 px-1">
+                    {[
+                        { id: 'overview', label: 'Visão Geral' },
+                        { id: 'carousel', label: 'Destaques' },
+                        { id: 'clients', label: 'Clientes' },
+                        { id: 'analytics', label: 'Visitas' },
+                        { id: 'mcp', label: 'Zapier / MCP' },
+                    ].map((t) => (
+                        <button
+                            key={t.id}
+                            onClick={() => setActiveTab(t.id)}
+                            className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap border transition ${
+                                activeTab === t.id
+                                    ? 'bg-wood-800 text-gold-400 border-wood-800 shadow-sm'
+                                    : 'bg-white text-wood-700 border-wood-200'
+                            }`}
+                        >
+                            {t.label}
+                        </button>
+                    ))}
+                </div>
+
+                <header className="flex justify-between items-center mb-6 sm:mb-8">
                     <div>
-                        <h1 className="text-3xl font-bold text-wood-900">
-                            {activeTab === 'overview' ? 'Visão Geral' : activeTab === 'clients' ? 'Gerenciar Clientes' : activeTab === 'analytics' ? 'Relatórios e Visitas' : 'Gerenciar Destaques'}
+                        <h1 className="text-2xl sm:text-3xl font-bold text-wood-900">
+                            {activeTab === 'overview' ? 'Visão Geral' : activeTab === 'clients' ? 'Gerenciar Clientes' : activeTab === 'analytics' ? 'Relatórios e Visitas' : activeTab === 'mcp' ? 'Integração Zapier / MCP' : 'Gerenciar Destaques'}
                         </h1>
-                        <p className="text-wood-600">Bem-vinda, {user?.name}!</p>
+                        <p className="text-wood-600 text-sm sm:text-base">Bem-vinda, {user?.name}!</p>
                     </div>
                 </header>
 
@@ -133,6 +150,8 @@ export const Dashboard: React.FC = () => {
                 )}
 
                 {activeTab === 'clients' && <ClientsView />}
+
+                {activeTab === 'mcp' && <McpIntegrationView />}
 
                 {activeTab === 'carousel' && (
                     <div className="space-y-6">
@@ -560,6 +579,98 @@ const CarouselSlideItem: React.FC<{
                     handleChange('image', url);
                 }}
             />
+        </div>
+    );
+};
+
+const McpIntegrationView = () => {
+    const [info, setInfo] = useState<{ url: string; token: string } | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [copiedField, setCopiedField] = useState<'url' | 'token' | null>(null);
+
+    useEffect(() => {
+        apiRequest<{ url: string; token: string }>('/mcp-info')
+            .then((data) => setInfo(data))
+            .catch((err) => console.error(err))
+            .finally(() => setLoading(false));
+    }, []);
+
+    const copyText = (value: string, field: 'url' | 'token') => {
+        navigator.clipboard.writeText(value);
+        setCopiedField(field);
+        setTimeout(() => setCopiedField(null), 2000);
+    };
+
+    const tools = [
+        'get_cash_flow_summary — Resumo do Fluxo de Caixa (entradas, saídas e saldo)',
+        'add_cash_flow_entry — Registrar entrada ou saída no caixa',
+        'list_orders — Listar pedidos/encomendas',
+        'create_order — Criar novo pedido para cliente',
+        'update_order_status — Atualizar status e rastreio dos Correios',
+        'list_reminders — Ver lembretes de compra pendentes',
+        'add_reminder — Anotar lembrete rápido de insumo',
+        'list_products — Consultar catálogo de produtos',
+        'create_or_update_product — Criar ou atualizar preço/estoque de produto',
+    ];
+
+    return (
+        <div className="space-y-6 max-w-3xl">
+            <div className="bg-white p-5 sm:p-6 rounded-xl shadow-sm border border-wood-200 space-y-4">
+                <div className="flex items-center gap-2 text-wood-900">
+                    <Plug className="text-gold-500" size={22} />
+                    <h3 className="text-lg font-bold">Servidor MCP para Zapier e Agentes de IA</h3>
+                </div>
+                <p className="text-sm text-wood-600">
+                    Use os dados abaixo no Zapier (MCP Client / Custom MCP Server) para que seu agente consulte e gerencie Fluxo de Caixa, Pedidos, Lembretes e Produtos diretamente, gastando o mínimo de tokens.
+                </p>
+
+                {loading ? (
+                    <p className="text-sm text-gray-500">Carregando dados de conexão...</p>
+                ) : info ? (
+                    <div className="space-y-3">
+                        <div>
+                            <label className="block text-xs font-bold text-wood-700 mb-1">URL do Servidor MCP (Streamable HTTP)</label>
+                            <div className="flex gap-2">
+                                <input readOnly value={info.url} className="flex-1 bg-wood-50 border border-wood-200 rounded-lg px-3 py-2 text-xs font-mono text-wood-900" />
+                                <button
+                                    type="button"
+                                    onClick={() => copyText(info.url, 'url')}
+                                    className="px-3 py-2 bg-wood-800 text-gold-400 rounded-lg text-xs font-bold flex items-center gap-1"
+                                >
+                                    {copiedField === 'url' ? <Check size={14} /> : <Copy size={14} />}
+                                    <span>{copiedField === 'url' ? 'Copiado' : 'Copiar'}</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="block text-xs font-bold text-wood-700 mb-1">Token de Autenticação (Bearer Token)</label>
+                            <div className="flex gap-2">
+                                <input readOnly type="password" value={info.token} className="flex-1 bg-wood-50 border border-wood-200 rounded-lg px-3 py-2 text-xs font-mono text-wood-900" />
+                                <button
+                                    type="button"
+                                    onClick={() => copyText(info.token, 'token')}
+                                    className="px-3 py-2 bg-gold-500 text-wood-900 rounded-lg text-xs font-bold flex items-center gap-1"
+                                >
+                                    {copiedField === 'token' ? <Check size={14} /> : <Copy size={14} />}
+                                    <span>{copiedField === 'token' ? 'Copiado' : 'Copiar Token'}</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    <p className="text-sm text-red-600">Não foi possível carregar as credenciais MCP.</p>
+                )}
+            </div>
+
+            <div className="bg-white p-5 sm:p-6 rounded-xl shadow-sm border border-wood-200">
+                <h4 className="font-bold text-wood-800 mb-3 text-sm">Ferramentas disponíveis no MCP (9 tools)</h4>
+                <ul className="space-y-1.5 text-xs text-wood-700">
+                    {tools.map((t) => (
+                        <li key={t} className="p-2 rounded bg-wood-50 border border-wood-100 font-mono">{t}</li>
+                    ))}
+                </ul>
+            </div>
         </div>
     );
 };
