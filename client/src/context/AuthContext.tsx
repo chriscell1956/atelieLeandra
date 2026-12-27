@@ -1,6 +1,14 @@
 import * as React from 'react';
 import { createContext, useState, useContext } from 'react';
-import { supabase } from '../lib/supabase';
+import {
+    signInWithEmailAndPassword,
+    createUserWithEmailAndPassword,
+    signOut,
+    onAuthStateChanged,
+    updateProfile,
+} from 'firebase/auth';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
 
 interface User {
     id: string;
@@ -25,91 +33,76 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const [user, setUser] = useState<User | null>(null);
     const [isLoading, setIsLoading] = useState(true);
 
-    const fetchUserProfile = async (sessionUser: any) => {
-        let name = sessionUser.user_metadata?.name;
-        
+    const fetchUserProfile = async (firebaseUser: import('firebase/auth').User) => {
+        let name = firebaseUser.displayName || '';
+
         if (!name) {
-            const { data } = await supabase.from('users').select('name').eq('id', sessionUser.id).single();
-            if (data?.name) {
-                name = data.name;
+            try {
+                const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
+                if (snap.exists()) {
+                    name = snap.data().name || '';
+                }
+            } catch (err) {
+                console.error('Error loading user profile:', err);
             }
         }
 
+        const email = firebaseUser.email || '';
         setUser({
-            id: sessionUser.id,
-            email: sessionUser.email || '',
+            id: firebaseUser.uid,
+            email,
             name: name || 'Usuário',
-            role: sessionUser.email === ADMIN_EMAIL ? 'admin' : 'user'
+            role: email.toLowerCase() === ADMIN_EMAIL ? 'admin' : 'user',
         });
     };
 
-    // Check for existing session on mount
     React.useEffect(() => {
-        supabase.auth.getSession().then(async ({ data: { session } }) => {
-            if (session?.user) {
-                await fetchUserProfile(session.user);
-            }
-            setIsLoading(false);
-        });
-
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-            if (session?.user) {
-                await fetchUserProfile(session.user);
+        const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+            if (firebaseUser) {
+                await fetchUserProfile(firebaseUser);
             } else {
                 setUser(null);
             }
             setIsLoading(false);
         });
 
-        return () => subscription.unsubscribe();
+        return () => unsubscribe();
     }, []);
 
     const login = async (email: string, password: string) => {
         setIsLoading(true);
-        const { data, error } = await supabase.auth.signInWithPassword({
-            email,
-            password,
-        });
-
-        setIsLoading(false);
-        return error ? error.message : !!data.user;
+        try {
+            const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+            setIsLoading(false);
+            return !!cred.user;
+        } catch (err: any) {
+            setIsLoading(false);
+            return err?.message || 'Credenciais inválidas';
+        }
     };
 
     const signup = async (name: string, email: string, password: string, phone: string) => {
         setIsLoading(true);
-        const { data, error } = await supabase.auth.signUp({
-            email,
-            password,
-            options: {
-                data: { name }
-            }
-        });
-
-        if (error) {
+        try {
+            const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+            await updateProfile(cred.user, { displayName: name });
+            await setDoc(doc(db, 'users', cred.user.uid), {
+                id: cred.user.uid,
+                email: email.trim(),
+                name,
+                phone,
+                created_at: new Date().toISOString(),
+            });
             setIsLoading(false);
-            return error.message;
+            return true;
+        } catch (err: any) {
+            setIsLoading(false);
+            return err?.message || 'Erro ao criar conta';
         }
-
-        if (data.user) {
-            // Create public user profile
-            const { error: profileError } = await supabase
-                .from('users')
-                .insert({
-                    id: data.user.id,
-                    email: email,
-                    name: name,
-                    phone: phone
-                });
-
-            if (profileError) console.error('Error creating profile:', profileError);
-        }
-
-        setIsLoading(false);
-        return true;
     };
 
     const logout = async () => {
-        await supabase.auth.signOut();
+        await signOut(auth);
         setUser(null);
     };
 

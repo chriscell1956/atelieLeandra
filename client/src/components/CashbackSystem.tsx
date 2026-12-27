@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Star, Send } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { collection, addDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 
 export const CashbackSystem: React.FC = () => {
     const [feedback, setFeedback] = useState('');
@@ -13,20 +14,18 @@ export const CashbackSystem: React.FC = () => {
         e.preventDefault();
         setIsSubmitting(true);
 
-        const { error } = await supabase
-            .from('feedbacks')
-            .insert({
+        try {
+            await addDoc(collection(db, 'feedbacks'), {
                 name: name || 'Anônimo',
                 email,
-                message: feedback
+                message: feedback,
+                created_at: new Date().toISOString(),
             });
-
-        setIsSubmitting(false);
-
-        if (!error) {
             setSubmitted(true);
-        } else {
+        } catch {
             alert('Erro ao enviar feedback. Tente novamente.');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 

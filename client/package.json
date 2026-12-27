@@ -12,6 +12,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.89.0",
     "axios": "^1.13.2",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.562.0",
     "pg": "^8.16.3",
     "react": "^19.2.0",

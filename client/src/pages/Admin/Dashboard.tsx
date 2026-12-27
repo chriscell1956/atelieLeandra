@@ -3,7 +3,8 @@ import { LayoutDashboard, Package, ShoppingCart, Users, Power, ArrowLeft, Image 
 import { useAuth } from '../../context/AuthContext';
 import { useSiteContent } from '../../context/SiteContentContext';
 import { Link } from 'react-router-dom';
-import { supabase } from '../../lib/supabase';
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 
 export const Dashboard: React.FC = () => {
     const { user, logout } = useAuth();
@@ -180,32 +181,22 @@ const OverviewTab = () => {
     useEffect(() => {
         const fetchStats = async () => {
             setIsLoading(true);
+            try {
+                const [productsSnap, clientsSnap, feedbacksSnap] = await Promise.all([
+                    getDocs(collection(db, 'products')),
+                    getDocs(collection(db, 'users')),
+                    getDocs(query(collection(db, 'feedbacks'), orderBy('created_at', 'desc'), limit(5))),
+                ]);
 
-            // Fetch Products Count
-            const { count: productsCount } = await supabase
-                .from('products')
-                .select('*', { count: 'exact', head: true });
+                setStats({
+                    sales: 0,
+                    products: productsSnap.size,
+                    clients: clientsSnap.size,
+                });
 
-            // Fetch Clients Count
-            const { count: clientsCount } = await supabase
-                .from('users')
-                .select('*', { count: 'exact', head: true });
-
-            // Fetch Feedbacks
-            const { data: feedbacksData } = await supabase
-                .from('feedbacks')
-                .select('*')
-                .order('created_at', { ascending: false })
-                .limit(5);
-
-            setStats({
-                sales: 0, // Manually zeroed as requested
-                products: productsCount || 0,
-                clients: clientsCount || 0
-            });
-
-            if (feedbacksData) {
-                setFeedbacks(feedbacksData);
+                setFeedbacks(feedbacksSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            } catch (err) {
+                console.error('Error fetching dashboard stats:', err);
             }
             setIsLoading(false);
         };
@@ -289,13 +280,11 @@ const ClientsView = () => {
 
     const fetchClients = async () => {
         setIsLoading(true);
-        const { data, error } = await supabase
-            .from('users')
-            .select('*')
-            .order('created_at', { ascending: false });
-
-        if (!error && data) {
-            setClients(data);
+        try {
+            const snap = await getDocs(query(collection(db, 'users'), orderBy('created_at', 'desc')));
+            setClients(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        } catch (err) {
+            console.error('Error fetching clients:', err);
         }
         setIsLoading(false);
     };
@@ -346,14 +335,11 @@ const AnalyticsView = () => {
 
     const fetchLogs = async () => {
         setIsLoading(true);
-        const { data, error } = await supabase
-            .from('access_logs')
-            .select('*')
-            .order('visited_at', { ascending: false })
-            .limit(50);
-
-        if (!error && data) {
-            setLogs(data);
+        try {
+            const snap = await getDocs(query(collection(db, 'access_logs'), orderBy('visited_at', 'desc'), limit(50)));
+            setLogs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        } catch (err) {
+            console.error('Error fetching logs:', err);
         }
         setIsLoading(false);
     };

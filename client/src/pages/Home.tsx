@@ -4,7 +4,8 @@ import { HeroCarousel } from '../components/HeroCarousel';
 import { ProductCard } from '../components/ProductCard';
 import { ProductDetailsModal } from '../components/ProductDetailsModal';
 import { useCart } from '../context/CartContext';
-import { supabase } from '../lib/supabase';
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 
 export const Home: React.FC = () => {
     const [products, setProducts] = useState<any[]>([]);
@@ -19,14 +20,15 @@ export const Home: React.FC = () => {
 
     const fetchProducts = async () => {
         setIsLoading(true);
-        const { data, error } = await supabase
-            .from('products')
-            .select('*')
-            .eq('is_highlight', true)
-            .order('created_at', { ascending: false });
-
-        if (!error && data) {
+        try {
+            const q = query(collection(db, 'products'), where('is_highlight', '==', true));
+            const snap = await getDocs(q);
+            const data = snap.docs
+                .map((d) => ({ id: d.id, ...d.data() } as any))
+                .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
             setProducts(data);
+        } catch (err) {
+            console.error('Error fetching highlight products:', err);
         }
         setIsLoading(false);
     };
@@ -36,14 +38,13 @@ export const Home: React.FC = () => {
         const productId = searchParams.get('product');
         if (productId) {
             const fetchProductById = async () => {
-                const { data, error } = await supabase
-                    .from('products')
-                    .select('*')
-                    .eq('id', productId)
-                    .single();
-
-                if (!error && data) {
-                    setSelectedProduct(data);
+                try {
+                    const snap = await getDoc(doc(db, 'products', productId));
+                    if (snap.exists()) {
+                        setSelectedProduct({ id: snap.id, ...snap.data() });
+                    }
+                } catch (err) {
+                    console.error('Error fetching product:', err);
                 }
             };
             fetchProductById();

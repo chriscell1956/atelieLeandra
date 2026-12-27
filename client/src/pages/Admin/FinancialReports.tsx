@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Trash2, DollarSign, Loader2 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, where } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 import { Link } from 'react-router-dom';
 
 interface Product {
@@ -43,27 +44,40 @@ export const FinancialReports: React.FC = () => {
 
   const fetchInitialData = async () => {
     setLoading(true);
-    const [productsRes, materialsRes] = await Promise.all([
-      supabase.from('products').select('*').order('name'),
-      supabase.from('raw_materials').select('*').order('name')
-    ]);
-    
-    if (productsRes.data) setProducts(productsRes.data);
-    if (materialsRes.data) setMaterials(materialsRes.data);
+    try {
+      const [productsSnap, materialsSnap] = await Promise.all([
+        getDocs(query(collection(db, 'products'), orderBy('name'))),
+        getDocs(query(collection(db, 'raw_materials'), orderBy('name'))),
+      ]);
+      setProducts(productsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Product)));
+      setMaterials(materialsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as RawMaterial)));
+    } catch (err) {
+      console.error('Error fetching financial data:', err);
+    }
     setLoading(false);
   };
 
   const selectProduct = async (product: Product) => {
     setSelectedProduct(product);
     setRecipe([]);
-    
-    const { data, error } = await supabase
-      .from('product_materials')
-      .select('*, raw_materials(*)')
-      .eq('product_id', product.id);
-      
-    if (!error && data) {
-      setRecipe(data);
+    try {
+      const snap = await getDocs(query(collection(db, 'product_materials'), where('product_id', '==', product.id)));
+      const items: ProductMaterial[] = snap.docs
+        .map((d) => {
+          const raw = d.data();
+          const mat = materials.find((m) => m.id === raw.material_id);
+          if (!mat) return null;
+          return {
+            id: d.id,
+            material_id: raw.material_id,
+            quantity_used: raw.quantity_used,
+            raw_materials: mat,
+          };
+        })
+        .filter(Boolean) as ProductMaterial[];
+      setRecipe(items);
+    } catch (err) {
+      console.error('Error fetching recipe:', err);
     }
   };
 
@@ -76,25 +90,31 @@ export const FinancialReports: React.FC = () => {
 
     const qty = parseFloat(quantityUsed);
 
-    const { data, error } = await supabase.from('product_materials').insert([{
-      product_id: selectedProduct.id,
-      material_id: selectedMaterialId,
-      quantity_used: qty
-    }]).select('*, raw_materials(*)').single();
-
-    if (error) {
-      alert('Erro ao adicionar material: ' + error.message);
-    } else if (data) {
-      setRecipe([...recipe, data]);
+    try {
+      const ref = await addDoc(collection(db, 'product_materials'), {
+        product_id: selectedProduct.id,
+        material_id: selectedMaterialId,
+        quantity_used: qty,
+      });
+      setRecipe([...recipe, {
+        id: ref.id,
+        material_id: selectedMaterialId,
+        quantity_used: qty,
+        raw_materials: materialToAdd,
+      }]);
       setSelectedMaterialId('');
       setQuantityUsed('1');
+    } catch (error: any) {
+      alert('Erro ao adicionar material: ' + (error?.message || 'Erro desconhecido'));
     }
   };
 
   const removeMaterialFromRecipe = async (id: string) => {
-    const { error } = await supabase.from('product_materials').delete().eq('id', id);
-    if (!error) {
+    try {
+      await deleteDoc(doc(db, 'product_materials', id));
       setRecipe(recipe.filter(item => item.id !== id));
+    } catch (err) {
+      console.error('Error removing material:', err);
     }
   };
 

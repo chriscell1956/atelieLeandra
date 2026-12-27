@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Search, Plus, Trash2, Send, Loader2 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { collection, getDocs, orderBy, query } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 import { Link } from 'react-router-dom';
 
 interface RawMaterial {
@@ -28,9 +29,11 @@ export const ShoppingList: React.FC = () => {
 
   const fetchMaterials = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from('raw_materials').select('*').order('name');
-    if (!error && data) {
-      setMaterials(data);
+    try {
+      const snap = await getDocs(query(collection(db, 'raw_materials'), orderBy('name')));
+      setMaterials(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RawMaterial)));
+    } catch (err) {
+      console.error('Error fetching materials:', err);
     }
     setLoading(false);
   };

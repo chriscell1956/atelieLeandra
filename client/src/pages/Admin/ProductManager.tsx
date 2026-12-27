@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Edit2, Trash2, X, Image as ImageIcon, ArrowLeft } from 'lucide-react';
-import { supabase, uploadImage } from '../../lib/supabase';
+import { collection, deleteDoc, doc, getDocs, setDoc } from 'firebase/firestore';
+import { db, uploadImage } from '../../lib/firebase';
 import { getImageUrl } from '../../lib/imageHelper';
 import { Link } from 'react-router-dom';
 
@@ -42,16 +43,14 @@ export const ProductManager: React.FC = () => {
 
     const fetchProducts = async () => {
         setIsLoading(true);
-        const { data, error } = await supabase
-            .from('products')
-            .select('*')
-            .order('created_at', { ascending: false });
-
-        if (error) {
+        try {
+            const snap = await getDocs(collection(db, 'products'));
+            const list = snap.docs
+                .map((d) => ({ id: d.id, ...d.data() } as Product))
+                .sort((a: any, b: any) => (b.created_at || '').localeCompare(a.created_at || ''));
+            setProducts(list);
+        } catch (error) {
             console.error('Error fetching products:', error);
-            // Fallback or alert?
-        } else {
-            setProducts(data || []);
         }
         setIsLoading(false);
     };
@@ -107,26 +106,15 @@ export const ProductManager: React.FC = () => {
 
             // Logical for Product Code
             if (!code && !editingProduct?.code) {
-                // Generate new code if it's a new product or doesn't have one
-                const { data: maxCodeData, error: maxCodeError } = await supabase
-                    .from('products')
-                    .select('code')
-                    .order('code', { ascending: false })
-                    .limit(1);
-
-                if (!maxCodeError) {
-                    const maxCode = maxCodeData?.[0]?.code || 100;
-                    code = Math.max(101, maxCode + 1);
-                } else {
-                    code = 101; // Fallback
-                }
+                const maxCode = products.reduce((max, p) => Math.max(max, p.code || 100), 100);
+                code = Math.max(101, maxCode + 1);
             } else if (!code && editingProduct?.code) {
-                // Keep existing code if editing and field is empty
                 code = editingProduct.code;
             }
 
+            const productId = editingProduct?.id || crypto.randomUUID();
             const productToSave: any = {
-                id: editingProduct?.id || crypto.randomUUID(),
+                id: productId,
                 name,
                 price,
                 image_url: imageUrl,
@@ -135,7 +123,7 @@ export const ProductManager: React.FC = () => {
                 is_highlight: isHighlight,
                 description,
                 stock,
-                code, // Save the code
+                code,
                 details: {
                     dimensions,
                     productionTime,
@@ -143,33 +131,17 @@ export const ProductManager: React.FC = () => {
                     ...(heightCm !== undefined ? { heightCm } : {}),
                     ...(widthCm !== undefined ? { widthCm } : {}),
                     ...(lengthCm !== undefined ? { lengthCm } : {}),
-                }
+                },
+                created_at: (editingProduct as any)?.created_at || new Date().toISOString(),
             };
 
-            // Only add created_at if it's a new product
-            if (!editingProduct?.id) {
-                productToSave.created_at = new Date().toISOString();
-            }
-
-            console.log('Tentando salvar produto:', productToSave);
-
-            const { data, error } = await supabase
-                .from('products')
-                .upsert(productToSave)
-                .select();
-
-            if (error) {
-                console.error('Supabase error saving product:', error);
-                alert('Erro ao salvar no banco: ' + error.message);
-            } else {
-                console.log('Produto salvo com sucesso:', data);
-                await fetchProducts(); // Refresh list
-                setShowModal(false);
-                setEditingProduct(null);
-                setProductData({});
-                setPendingFiles([null, null, null]);
-                alert('Produto salvo com sucesso!');
-            }
+            await setDoc(doc(db, 'products', productId), productToSave, { merge: true });
+            await fetchProducts();
+            setShowModal(false);
+            setEditingProduct(null);
+            setProductData({});
+            setPendingFiles([null, null, null]);
+            alert('Produto salvo com sucesso!');
         } catch (err) {
             console.error('Unexpected error in handleSave:', err);
             alert('Erro inesperado: ' + (err instanceof Error ? err.message : String(err)));
@@ -184,15 +156,11 @@ export const ProductManager: React.FC = () => {
 
     const handleDelete = async (id: string) => {
         if (window.confirm('Tem certeza que deseja excluir este produto?')) {
-            const { error } = await supabase
-                .from('products')
-                .delete()
-                .eq('id', id);
-
-            if (error) {
-                alert('Erro ao excluir: ' + error.message);
-            } else {
+            try {
+                await deleteDoc(doc(db, 'products', id));
                 fetchProducts();
+            } catch (error: any) {
+                alert('Erro ao excluir: ' + (error?.message || 'Erro desconhecido'));
             }
         }
     };

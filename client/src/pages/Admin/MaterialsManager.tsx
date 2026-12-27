@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowLeft, PackagePlus, Receipt, Search, Upload, Loader2, Camera } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { addDoc, collection, doc, getDocs, orderBy, query, updateDoc } from 'firebase/firestore';
+import { db, uploadImage } from '../../lib/firebase';
 import { Link } from 'react-router-dom';
 
 interface RawMaterial {
@@ -46,11 +47,11 @@ export const MaterialsManager: React.FC = () => {
 
   const fetchMaterials = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from('raw_materials').select('*').order('name');
-    if (error) {
+    try {
+      const snap = await getDocs(query(collection(db, 'raw_materials'), orderBy('name')));
+      setMaterials(snap.docs.map((d) => ({ id: d.id, ...d.data() } as RawMaterial)));
+    } catch (error) {
       console.error('Error fetching materials:', error);
-    } else {
-      setMaterials(data || []);
     }
     setLoading(false);
   };
@@ -60,19 +61,8 @@ export const MaterialsManager: React.FC = () => {
       if (!e.target.files || e.target.files.length === 0) return;
       const file = e.target.files[0];
       setIsUploading(true);
-
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random()}.${fileExt}`;
-      const filePath = `materials/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('products')
-        .upload(filePath, file);
-
-      if (uploadError) throw uploadError;
-
-      const { data } = supabase.storage.from('products').getPublicUrl(filePath);
-      setPhotoUrl(data.publicUrl);
+      const url = await uploadImage(file, 'materials');
+      setPhotoUrl(url);
     } catch (error) {
       console.error('Upload error:', error);
       alert('Erro ao fazer upload da imagem.');
@@ -90,33 +80,34 @@ export const MaterialsManager: React.FC = () => {
       cost = parseFloat(initialPrice) / parseFloat(initialQuantity);
     }
 
-    const { data: newMaterial, error } = await supabase.from('raw_materials').insert([{
-      name,
-      unit,
-      unit_size: unitSize ? parseFloat(unitSize) : null,
-      photo_url: photoUrl || null,
-      last_cost: cost,
-      last_supplier: initialSupplier || null
-    }]).select().single();
+    try {
+      const materialRef = await addDoc(collection(db, 'raw_materials'), {
+        name,
+        unit,
+        unit_size: unitSize ? parseFloat(unitSize) : null,
+        photo_url: photoUrl || null,
+        last_cost: cost,
+        average_cost: cost,
+        last_supplier: initialSupplier || null,
+        created_at: new Date().toISOString(),
+      });
 
-    if (error) {
-      alert('Erro ao salvar insumo: ' + error.message);
-      return;
+      if (initialPrice && initialQuantity) {
+        await addDoc(collection(db, 'purchases'), {
+          material_id: materialRef.id,
+          price: parseFloat(initialPrice),
+          quantity: parseFloat(initialQuantity),
+          supplier: initialSupplier || null,
+          created_at: new Date().toISOString(),
+        });
+      }
+
+      setShowAddModal(false);
+      resetForms();
+      fetchMaterials();
+    } catch (error: any) {
+      alert('Erro ao salvar insumo: ' + (error?.message || 'Erro desconhecido'));
     }
-
-    // Se informou preço, já cria a primeira nota fiscal (compra)
-    if (newMaterial && initialPrice && initialQuantity) {
-      await supabase.from('purchases').insert([{
-        material_id: newMaterial.id,
-        price: parseFloat(initialPrice),
-        quantity: parseFloat(initialQuantity),
-        supplier: initialSupplier || null
-      }]);
-    }
-
-    setShowAddModal(false);
-    resetForms();
-    fetchMaterials();
   };
 
   const handleAddPurchase = async (e: React.FormEvent) => {
@@ -126,32 +117,26 @@ export const MaterialsManager: React.FC = () => {
     const numPrice = parseFloat(price);
     const numQty = parseFloat(quantity);
 
-    const { error: purchaseError } = await supabase.from('purchases').insert([{
-      material_id: selectedMaterial.id,
-      price: numPrice,
-      quantity: numQty,
-      supplier: supplier || null
-    }]);
+    try {
+      await addDoc(collection(db, 'purchases'), {
+        material_id: selectedMaterial.id,
+        price: numPrice,
+        quantity: numQty,
+        supplier: supplier || null,
+        created_at: new Date().toISOString(),
+      });
 
-    if (purchaseError) {
-      alert('Erro ao lançar compra: ' + purchaseError.message);
-      return;
-    }
-
-    const { error: updateError } = await supabase.from('raw_materials')
-      .update({
+      await updateDoc(doc(db, 'raw_materials', selectedMaterial.id), {
         last_cost: numPrice / numQty,
         last_supplier: supplier || null,
-      })
-      .eq('id', selectedMaterial.id);
+      });
 
-    if (updateError) {
-      console.error('Error updating material stats:', updateError);
+      setShowPurchaseModal(false);
+      resetForms();
+      fetchMaterials();
+    } catch (error: any) {
+      alert('Erro ao lançar compra: ' + (error?.message || 'Erro desconhecido'));
     }
-
-    setShowPurchaseModal(false);
-    resetForms();
-    fetchMaterials();
   };
 
   const resetForms = () => {

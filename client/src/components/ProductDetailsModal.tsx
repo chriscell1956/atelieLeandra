@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { X, Clock, Ruler, MessageCircle, ChevronLeft, ChevronRight, Share2, ShoppingBag } from 'lucide-react';
-import { logVisit } from '../lib/supabase';
+import { logVisit } from '../lib/firebase';
 import { getImageUrl } from '../lib/imageHelper';
 
 interface Product {

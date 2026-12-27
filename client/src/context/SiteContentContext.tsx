@@ -1,21 +1,23 @@
 import * as React from 'react';
 import { createContext, useContext, useState, useEffect } from 'react';
-import { supabase } from '../lib/supabase';
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 
 export interface CarouselSlide {
-    id: number;
+    id: string;
     title: string;
     subtitle: string;
     image: string;
     button_text: string;
     link?: string;
+    created_at?: string;
 }
 
 interface SiteContentContextType {
     slides: CarouselSlide[];
-    updateSlide: (id: number, data: Partial<CarouselSlide>) => Promise<void>;
+    updateSlide: (id: string | number, data: Partial<CarouselSlide>) => Promise<void>;
     addSlide: (data: Omit<CarouselSlide, 'id'>) => Promise<void>;
-    removeSlide: (id: number) => Promise<void>;
+    removeSlide: (id: string | number) => Promise<void>;
 }
 
 const SiteContentContext = createContext<SiteContentContextType | undefined>(undefined);
@@ -29,75 +31,45 @@ export const SiteContentProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     const fetchSlides = async () => {
         try {
-            const { data, error } = await supabase
-                .from('carousel_slides')
-                .select('*')
-                .order('id', { ascending: true });
-
-            if (error) {
-                console.error('Error fetching slides:', error);
-            } else if (data) {
-                setSlides(data);
-            }
+            const q = query(collection(db, 'carousel_slides'), orderBy('created_at', 'asc'));
+            const snap = await getDocs(q);
+            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as CarouselSlide));
+            setSlides(list);
         } catch (err) {
-            console.error('Unexpected error fetching slides:', err);
+            console.error('Error fetching slides:', err);
         }
     };
 
-    const updateSlide = async (id: number, data: Partial<CarouselSlide>) => {
+    const updateSlide = async (id: string | number, data: Partial<CarouselSlide>) => {
         try {
-            const { error } = await supabase
-                .from('carousel_slides')
-                .update(data)
-                .eq('id', id);
-
-            if (error) {
-                alert('Erro ao atualizar slide: ' + error.message);
-                console.error('Supabase error updating slide:', error);
-            } else {
-                await fetchSlides();
-            }
-        } catch (err) {
-            alert('Erro inesperado ao atualizar slide');
-            console.error(err);
+            await updateDoc(doc(db, 'carousel_slides', String(id)), data as Record<string, unknown>);
+            await fetchSlides();
+        } catch (err: any) {
+            alert('Erro ao atualizar slide: ' + (err?.message || 'Erro desconhecido'));
+            console.error('Firestore error updating slide:', err);
         }
     };
 
     const addSlide = async (data: Omit<CarouselSlide, 'id'>) => {
         try {
-            console.log('Tentando adicionar slide:', data);
-            const { error } = await supabase
-                .from('carousel_slides')
-                .insert([data]);
-
-            if (error) {
-                alert('Erro ao adicionar slide: ' + error.message);
-                console.error('Supabase error adding slide:', error);
-            } else {
-                await fetchSlides();
-            }
-        } catch (err) {
-            alert('Erro inesperado ao adicionar slide');
-            console.error(err);
+            await addDoc(collection(db, 'carousel_slides'), {
+                ...data,
+                created_at: new Date().toISOString(),
+            });
+            await fetchSlides();
+        } catch (err: any) {
+            alert('Erro ao adicionar slide: ' + (err?.message || 'Erro desconhecido'));
+            console.error('Firestore error adding slide:', err);
         }
     };
 
-    const removeSlide = async (id: number) => {
+    const removeSlide = async (id: string | number) => {
         try {
-            const { error } = await supabase
-                .from('carousel_slides')
-                .delete()
-                .eq('id', id);
-
-            if (error) {
-                alert('Erro ao remover slide: ' + error.message);
-                console.error('Supabase error removing slide:', error);
-            } else {
-                await fetchSlides();
-            }
-        } catch (err) {
-            alert('Erro inesperado ao remover slide');
-            console.error(err);
+            await deleteDoc(doc(db, 'carousel_slides', String(id)));
+            await fetchSlides();
+        } catch (err: any) {
+            alert('Erro ao remover slide: ' + (err?.message || 'Erro desconhecido'));
+            console.error('Firestore error removing slide:', err);
         }
     };
 
